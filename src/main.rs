@@ -25,16 +25,13 @@ struct Args {
     #[arg(short = 'n', long, default_value_t = false)]
     no_graphic: bool,
 
-    /// Disable frame limiting and run as fast as possible
-    #[arg(short = 'w', long, default_value_t = false)]
-    warp: bool,
-
     /// File to write serial data to
     #[arg(long)]
     serial: Option<String>,
 }
 
 fn main() -> Result<()> {
+    env_logger::init();
     let args = Args::parse();
 
     let mut boot_rom = [0; 256];
@@ -52,15 +49,11 @@ fn main() -> Result<()> {
         .wrap_err("Could not open serial file")?;
 
     let dmg = SimpleDmg::new_with_bootrom(&boot_rom, &rom, serial);
-    let display = if args.no_graphic {
-        None
-    } else {
-        Some(Display::new()?)
-    };
+    let display = Display::new()?;
 
     let mut gb = Gameboy { cpu: dmg, display };
 
-    gb.run(!args.warp)
+    gb.run()
 }
 
 #[allow(unused)]
@@ -196,6 +189,7 @@ impl IoRegisters {
             ie: 0,
             cycles_since_div_inc: 0,
         };
+        // No mode selected, all inputs buttons release
         res.set_reg(IoRegisterOffset::JOYP, 0xf);
         res
     }
@@ -226,33 +220,48 @@ impl IoRegisters {
             }
         }
     }
+
+    fn update_input(&mut self, display: &Display) {
+        let inputs = display.get_inputs();
+        let joyp = self.get_reg(IoRegisterOffset::JOYP);
+        let new_joyp = if joyp & 0x30 == 0x10 {
+            // Buttons
+            joyp | inputs.get_button_repr()
+        } else if joyp & 0x30 == 0x20 {
+            // D-Pad
+            joyp | inputs.get_dpad_repr()
+        } else {
+            // Invalid - reads as all buttons released
+            joyp | 0xf
+        };
+        self.set_reg(IoRegisterOffset::JOYP, new_joyp);
+    }
 }
 
 #[derive(Debug)]
 struct Gameboy<'rom> {
     cpu: SimpleDmg<'rom>,
-    display: Option<Display>,
+    display: Display,
 }
 
 impl Gameboy<'_> {
-    fn run(&mut self, do_frame_limiting: bool) -> Result<()> {
+    fn run(&mut self) -> Result<()> {
         let mut frame = 0;
 
         loop {
-            // Don't use raylib's `get_frame_time` because we may not have a display
             let frame_start = Instant::now();
 
             for scanline in 0..SCANLINES_PER_FRAME {
-                let _executed_cycles = self.cpu.execute_scanline().wrap_err_with(|| {
-                    format!(
-                        "Error encountered at PC = {:#x}, registers = {:#x?}",
-                        self.cpu.rf.pc, self.cpu.rf
-                    )
-                })?;
+                let _executed_cycles =
+                    self.cpu.execute_scanline(&self.display).wrap_err_with(|| {
+                        format!(
+                            "Error encountered at PC = {:#x}, registers = {:#x?}",
+                            self.cpu.rf.pc, self.cpu.rf
+                        )
+                    })?;
 
-                if let Some(d) = &mut self.display {
-                    d.update_scanline(scanline, &self.cpu.vram, &self.cpu.ioreg);
-                }
+                self.display
+                    .update_scanline(scanline, &self.cpu.vram, &self.cpu.ioreg);
 
                 self.cpu
                     .ioreg
@@ -266,14 +275,15 @@ impl Gameboy<'_> {
                 }
             }
 
-            if let Some(d) = &mut self.display {
-                d.draw(frame, &self.cpu.ioreg)?;
-            }
+            self.display.draw(frame, &self.cpu.ioreg)?;
+
             frame += 1;
 
-            let elapsed = Instant::now().duration_since(frame_start);
-            if do_frame_limiting && elapsed < FRAME_DURATION {
-                std::thread::sleep(FRAME_DURATION - elapsed);
+            if !self.display.get_inputs().warp {
+                let elapsed = Instant::now().duration_since(frame_start);
+                if elapsed < FRAME_DURATION {
+                    std::thread::sleep(FRAME_DURATION - elapsed);
+                }
             }
         }
     }
@@ -283,6 +293,58 @@ impl Gameboy<'_> {
 struct OamDmaState {
     src_addr: u8,
     remaining: usize,
+}
+
+#[derive(Default, Debug)]
+struct InputState {
+    // Part of the device itself
+    right: bool,
+    left: bool,
+    up: bool,
+    down: bool,
+    a: bool,
+    b: bool,
+    select: bool,
+    start: bool,
+
+    // Emulator-specific
+    warp: bool,
+}
+
+impl InputState {
+    fn get_dpad_repr(&self) -> u8 {
+        let mut res = 0x0fu8;
+        if self.right {
+            res &= !0b0001;
+        }
+        if self.left {
+            res &= !0b0010;
+        }
+        if self.up {
+            res &= !0b0100;
+        }
+        if self.down {
+            res &= !0b1000;
+        }
+        res
+    }
+
+    fn get_button_repr(&self) -> u8 {
+        let mut res = 0x0fu8;
+        if self.a {
+            res &= !0b0001;
+        }
+        if self.b {
+            res &= !0b0010;
+        }
+        if self.select {
+            res &= !0b0100;
+        }
+        if self.start {
+            res &= !0b1000;
+        }
+        res
+    }
 }
 
 #[derive(Debug)]
@@ -746,7 +808,9 @@ impl<'rom> SimpleDmg<'rom> {
                 if let Some(reg) = IoRegisterOffset::from_repr(address) {
                     debug!("Write {data:#x} to IO register {reg:?} ({address:#x})");
                     match reg {
-                        IoRegisterOffset::JOYP => (), // TODO: implement joypad input
+                        IoRegisterOffset::JOYP => {
+                            self.ioreg.set_reg(IoRegisterOffset::JOYP, data & 0x30);
+                        }
                         IoRegisterOffset::OAM => {
                             self.oam_dma_triggered = Some(OamDmaState {
                                 src_addr: data,
@@ -891,7 +955,7 @@ impl<'rom> SimpleDmg<'rom> {
         Ok(0)
     }
 
-    fn execute_scanline(&mut self) -> Result<usize> {
+    fn execute_scanline(&mut self, display: &Display) -> Result<usize> {
         let mut cycles = 0;
 
         // This is used throughout the execution loop so that no more M-cycles
@@ -909,6 +973,7 @@ impl<'rom> SimpleDmg<'rom> {
         }
 
         loop {
+            self.ioreg.update_input(display);
             self.ioreg.handle_timer_inc();
             check_cycles!(self.handle_interrupts(cycles * DOTS_PER_M_CYCLE)?);
             check_cycles!(self.handle_oam_dma_transfer(M_CYCLES_PER_SCANLINE - cycles)?);

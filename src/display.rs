@@ -4,7 +4,7 @@ use eyre::Result;
 use raylib::prelude::*;
 
 use crate::{
-    IoRegisterOffset, IoRegisters, VRAM_START_ADDRESS, VRAM_TILE_MAP1_SIZE,
+    InputState, IoRegisterOffset, IoRegisters, VRAM_START_ADDRESS, VRAM_TILE_MAP1_SIZE,
     VRAM_TILE_MAP1_START_ADDRESS, VRAM_TILE_MAP2_SIZE, VRAM_TILE_MAP2_START_ADDRESS,
 };
 
@@ -72,6 +72,7 @@ impl Display {
                 i32::try_from(PIXELS_PER_FULL_SCREEN_ROW)? * SCALE_FACTOR as i32,
             )
             .highdpi()
+            .log_level(TraceLogLevel::LOG_WARNING)
             .build();
         let mut image = Image::gen_image_color(
             PIXELS_PER_FULL_SCREEN_COL as i32,
@@ -88,6 +89,47 @@ impl Display {
             window_pixels: [0; _],
             texture,
         })
+    }
+
+    pub fn get_inputs(&self) -> InputState {
+        let mut res = InputState::default();
+
+        /*
+         * Hardware
+         */
+        if self.rl.is_key_down(KeyboardKey::KEY_D) {
+            res.right = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_A) {
+            res.left = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_W) {
+            res.up = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_S) {
+            res.down = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_L) {
+            res.a = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_K) {
+            res.b = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_J) {
+            res.select = true;
+        }
+        if self.rl.is_key_down(KeyboardKey::KEY_H) {
+            res.start = true;
+        }
+
+        /*
+         * Emulator
+         */
+        if self.rl.is_key_down(KeyboardKey::KEY_SPACE) {
+            res.warp = true;
+        }
+
+        res
     }
 
     pub fn draw(&mut self, frame: usize, ioreg: &IoRegisters) -> Result<()> {
