@@ -36,13 +36,13 @@ type PixelBuffer = [u8; PIXELS_PER_FULL_SCREEN_ROW * PIXELS_PER_FULL_SCREEN_COL 
 type LayerOffset = (u8, u8);
 
 #[allow(unused)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum TileIdType {
     Object,
     BackgroundWindow,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum TileMapAddressingMode {
     Unsigned,
     Signed,
@@ -52,6 +52,55 @@ enum TileMapAddressingMode {
 enum GraphicsLayer {
     Background,
     Window,
+}
+
+struct LcdControl(u8);
+
+#[allow(unused)]
+impl LcdControl {
+    const MAP1_RANGE: Range<usize> = VRAM_TILE_MAP1_START_ADDRESS - VRAM_START_ADDRESS
+        ..VRAM_TILE_MAP1_START_ADDRESS - VRAM_START_ADDRESS + VRAM_TILE_MAP1_SIZE;
+    const MAP2_RANGE: Range<usize> = VRAM_TILE_MAP2_START_ADDRESS - VRAM_START_ADDRESS
+        ..VRAM_TILE_MAP2_START_ADDRESS - VRAM_START_ADDRESS + VRAM_TILE_MAP2_SIZE;
+
+    fn is_lcd_on(&self) -> bool {
+        self.0 & (1 << 7) == (1 << 7)
+    }
+
+    fn window_tile_map(&self) -> Range<usize> {
+        if self.0 & (1 << 6) == (1 << 6) {
+            Self::MAP2_RANGE
+        } else {
+            Self::MAP1_RANGE
+        }
+    }
+
+    fn is_window_enabled(&self) -> bool {
+        self.0 & (1 << 5) == (1 << 5)
+    }
+
+    fn bg_window_address_mode(&self) -> TileMapAddressingMode {
+        if self.0 & (1 << 4) == (1 << 4) {
+            TileMapAddressingMode::Unsigned
+        } else {
+            TileMapAddressingMode::Signed
+        }
+    }
+
+    fn bg_tile_map(&self) -> Range<usize> {
+        if self.0 & (1 << 3) == (1 << 3) {
+            Self::MAP2_RANGE
+        } else {
+            Self::MAP1_RANGE
+        }
+    }
+
+    // TODO: LCDC.2 - OBJ size
+    // TODO: LCDC.1 - OBJ enable
+
+    fn bg_window_enable(&self) -> bool {
+        self.0 & 1 == 1
+    }
 }
 
 impl Drop for Display {
@@ -133,16 +182,14 @@ impl Display {
     }
 
     pub fn draw(&mut self, frame: usize, ioreg: &IoRegisters) -> Result<()> {
-        let lcd_on = ioreg.get_reg(IoRegisterOffset::LCDC) & (1 << 7) == (1 << 7);
-
         let mut d = self.rl.begin_drawing(&self.rt);
+        let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
 
-        if lcd_on {
+        if lcdc.is_lcd_on() && lcdc.bg_window_enable() {
             self.texture.update_texture(&self.background_pixels)?;
         } else {
-            let mut x = self.background_pixels.to_owned();
-            x.fill(0xff);
-            self.texture.update_texture(&x)?;
+            let blank: PixelBuffer = [0; _];
+            self.texture.update_texture(&blank)?;
         }
 
         d.draw_texture_ex(
@@ -171,23 +218,11 @@ impl Display {
     }
 
     pub fn update_scanline(&mut self, scanline: usize, vram: &[u8], ioreg: &IoRegisters) {
-        const MAP1_RANGE: Range<usize> = VRAM_TILE_MAP1_START_ADDRESS - VRAM_START_ADDRESS
-            ..VRAM_TILE_MAP1_START_ADDRESS - VRAM_START_ADDRESS + VRAM_TILE_MAP1_SIZE;
-        const MAP2_RANGE: Range<usize> = VRAM_TILE_MAP2_START_ADDRESS - VRAM_START_ADDRESS
-            ..VRAM_TILE_MAP2_START_ADDRESS - VRAM_START_ADDRESS + VRAM_TILE_MAP2_SIZE;
+        let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
+        let addressing_mode = lcdc.bg_window_address_mode();
 
-        let addressing_mode = if ioreg.get_reg(IoRegisterOffset::LCDC) & (1 << 4) == (1 << 4) {
-            TileMapAddressingMode::Unsigned
-        } else {
-            TileMapAddressingMode::Signed
-        };
-
+        // Draw Background layer
         {
-            let tile_map = if ioreg.get_reg(IoRegisterOffset::LCDC) & (1 << 3) == (1 << 3) {
-                &vram[MAP2_RANGE]
-            } else {
-                &vram[MAP1_RANGE]
-            };
             let offset: LayerOffset = (
                 ioreg.get_reg(IoRegisterOffset::SCX),
                 ioreg.get_reg(IoRegisterOffset::SCY),
@@ -200,18 +235,14 @@ impl Display {
                 scanline,
                 vram,
                 addressing_mode,
-                tile_map,
+                &vram[lcdc.bg_tile_map()],
                 offset,
                 GraphicsLayer::Background,
             );
         }
 
+        // Draw Window layer
         {
-            let tile_map = if ioreg.get_reg(IoRegisterOffset::LCDC) & (1 << 6) == (1 << 6) {
-                &vram[MAP2_RANGE]
-            } else {
-                &vram[MAP1_RANGE]
-            };
             let offset: LayerOffset = (
                 ioreg.get_reg(IoRegisterOffset::WX),
                 ioreg.get_reg(IoRegisterOffset::WY),
@@ -224,7 +255,7 @@ impl Display {
                 scanline,
                 vram,
                 addressing_mode,
-                tile_map,
+                &vram[lcdc.window_tile_map()],
                 offset,
                 GraphicsLayer::Window,
             );
@@ -240,6 +271,11 @@ impl Display {
         offset: (u8, u8),
         layer: GraphicsLayer,
     ) {
+        let dest_buf = match layer {
+            GraphicsLayer::Background => &mut self.background_pixels,
+            GraphicsLayer::Window => &mut self.window_pixels,
+        };
+
         // If we're at the end of the frame, then we compute all the non-visible
         // scanlines for ease of understanding. This will change eventually.
         let scanlines = if scanline == PIXELS_PER_VISIBLE_COL {
@@ -281,10 +317,7 @@ impl Display {
 
                         // This is dependent on the chosen PIXEL_FORMAT
                         let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
-                        match layer {
-                            GraphicsLayer::Background => self.background_pixels[idx] = color,
-                            GraphicsLayer::Window => self.window_pixels[idx] = color,
-                        }
+                        dest_buf[idx] = color;
                     }
                 });
         }
@@ -303,15 +336,16 @@ impl Tile {
         tile_type: TileIdType,
         mode: TileMapAddressingMode,
     ) -> Result<Self> {
-        // TODO: revisit the 8800 method (signed addressing)
-        let start = if matches!(mode, TileMapAddressingMode::Signed)
-            && matches!(tile_type, TileIdType::BackgroundWindow)
-        {
-            0x9000
-        } else {
-            0x8000
-        } - VRAM_START_ADDRESS
-            + usize::from(map_index) * BYTES_PER_TILE;
+        let start =
+            if mode == TileMapAddressingMode::Signed && tile_type == TileIdType::BackgroundWindow {
+                if map_index < 0x80 {
+                    0x9000 - VRAM_START_ADDRESS + usize::from(map_index) * BYTES_PER_TILE
+                } else {
+                    0x8800 - VRAM_START_ADDRESS + usize::from(map_index - 128) * BYTES_PER_TILE
+                }
+            } else {
+                0x8000 - VRAM_START_ADDRESS + usize::from(map_index) * BYTES_PER_TILE
+            };
         let mut bytes = [0; BYTES_PER_TILE];
         bytes.copy_from_slice(&memory[start..start + BYTES_PER_TILE]);
 
