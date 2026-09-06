@@ -279,7 +279,13 @@ impl Gameboy<'_> {
 
             frame += 1;
 
-            if !self.display.get_inputs().warp {
+            let inputs = self.display.get_inputs();
+
+            if inputs.end {
+                break Ok(());
+            }
+
+            if !inputs.warp {
                 let elapsed = Instant::now().duration_since(frame_start);
                 if elapsed < FRAME_DURATION {
                     std::thread::sleep(FRAME_DURATION - elapsed);
@@ -309,6 +315,7 @@ struct InputState {
 
     // Emulator-specific
     warp: bool,
+    end: bool,
 }
 
 impl InputState {

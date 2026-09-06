@@ -25,8 +25,7 @@ pub const SCALE_FACTOR: f32 = 3.0;
 
 #[derive(Debug)]
 pub struct Display {
-    background_pixels: PixelBuffer,
-    window_pixels: PixelBuffer,
+    pixels: PixelBuffer,
     rl: RaylibHandle,
     rt: RaylibThread,
     texture: WeakTexture2D,
@@ -48,7 +47,7 @@ enum TileMapAddressingMode {
     Signed,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum GraphicsLayer {
     Background,
     Window,
@@ -134,8 +133,7 @@ impl Display {
         Ok(Self {
             rl,
             rt: thread,
-            background_pixels: [0; _],
-            window_pixels: [0; _],
+            pixels: [0xff; _],
             texture,
         })
     }
@@ -177,6 +175,9 @@ impl Display {
         if self.rl.is_key_down(KeyboardKey::KEY_SPACE) {
             res.warp = true;
         }
+        if self.rl.is_key_down(KeyboardKey::KEY_ESCAPE) {
+            res.end = true;
+        }
 
         res
     }
@@ -185,8 +186,8 @@ impl Display {
         let mut d = self.rl.begin_drawing(&self.rt);
         let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
 
-        if lcdc.is_lcd_on() && lcdc.bg_window_enable() {
-            self.texture.update_texture(&self.background_pixels)?;
+        if lcdc.is_lcd_on() {
+            self.texture.update_texture(&self.pixels)?;
         } else {
             let blank: PixelBuffer = [0; _];
             self.texture.update_texture(&blank)?;
@@ -222,7 +223,7 @@ impl Display {
         let addressing_mode = lcdc.bg_window_address_mode();
 
         // Draw Background layer
-        {
+        if lcdc.bg_window_enable() {
             let offset: LayerOffset = (
                 ioreg.get_reg(IoRegisterOffset::SCX),
                 ioreg.get_reg(IoRegisterOffset::SCY),
@@ -239,26 +240,26 @@ impl Display {
                 offset,
                 GraphicsLayer::Background,
             );
-        }
 
-        // Draw Window layer
-        {
-            let offset: LayerOffset = (
-                ioreg.get_reg(IoRegisterOffset::WX),
-                ioreg.get_reg(IoRegisterOffset::WY),
-            );
-            if offset != (0, 0) {
-                todo!("Window scrolling wtih WX and WY");
+            // Draw Window layer
+            if lcdc.is_window_enabled() {
+                let offset: LayerOffset = (
+                    ioreg.get_reg(IoRegisterOffset::WX),
+                    ioreg.get_reg(IoRegisterOffset::WY),
+                );
+                if offset != (0, 0) {
+                    todo!("Window scrolling wtih WX and WY");
+                }
+
+                self.update_scanline_layer(
+                    scanline,
+                    vram,
+                    addressing_mode,
+                    &vram[lcdc.window_tile_map()],
+                    offset,
+                    GraphicsLayer::Window,
+                );
             }
-
-            self.update_scanline_layer(
-                scanline,
-                vram,
-                addressing_mode,
-                &vram[lcdc.window_tile_map()],
-                offset,
-                GraphicsLayer::Window,
-            );
         }
     }
 
@@ -271,11 +272,6 @@ impl Display {
         offset: (u8, u8),
         layer: GraphicsLayer,
     ) {
-        let dest_buf = match layer {
-            GraphicsLayer::Background => &mut self.background_pixels,
-            GraphicsLayer::Window => &mut self.window_pixels,
-        };
-
         // If we're at the end of the frame, then we compute all the non-visible
         // scanlines for ease of understanding. This will change eventually.
         let scanlines = if scanline == PIXELS_PER_VISIBLE_COL {
@@ -295,7 +291,7 @@ impl Display {
             tile_map
                 .iter()
                 // Map list of tile indices -> list of tile structs
-                .flat_map(|&tile_idx| {
+                .map(|&tile_idx| {
                     Tile::from_map_index(
                         tile_idx,
                         vram,
@@ -312,12 +308,15 @@ impl Display {
                         .iter()
                         .enumerate()
                     {
+                        if layer != GraphicsLayer::Background && pixel == 0 {
+                            continue;
+                        }
                         let x = pixel_idx + (tile_idx * PIXELS_PER_TILE);
                         let color = Self::PALETTE[usize::from(pixel)];
 
                         // This is dependent on the chosen PIXEL_FORMAT
                         let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
-                        dest_buf[idx] = color;
+                        self.pixels[idx] = color;
                     }
                 });
         }
@@ -335,7 +334,7 @@ impl Tile {
         memory: &[u8],
         tile_type: TileIdType,
         mode: TileMapAddressingMode,
-    ) -> Result<Self> {
+    ) -> Self {
         let start =
             if mode == TileMapAddressingMode::Signed && tile_type == TileIdType::BackgroundWindow {
                 if map_index < 0x80 {
@@ -349,7 +348,7 @@ impl Tile {
         let mut bytes = [0; BYTES_PER_TILE];
         bytes.copy_from_slice(&memory[start..start + BYTES_PER_TILE]);
 
-        Ok(Self { bytes })
+        Self { bytes }
     }
 
     fn get_line_pixels(&self, line: usize) -> [u8; 8] {
