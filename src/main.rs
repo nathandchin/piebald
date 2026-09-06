@@ -1043,7 +1043,7 @@ impl<'rom> SimpleDmg<'rom> {
         // 0x80-0x8f
         Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8),
         // 0x90-0x9f
-        Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), None, None, None, None, None, None, None, None,
+        Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8),
         // 0xa0-0xaf
         Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8),
         // 0xb0-0xbf
@@ -1359,6 +1359,25 @@ impl<'rom> SimpleDmg<'rom> {
             (((self.rf.a & 0xf).wrapping_sub(rhs & 0xf)) & 0x10) == 0x10,
         );
         self.rf.f.set(Flags::C, carry);
+
+        Ok(1)
+    }
+
+    fn sbc_a_r8(&mut self, opcode: u8) -> Result<usize> {
+        let reg = opcode & 0b00000111;
+        trace!("SBC {}", Self::get_r8_name(reg));
+
+        let mut a = self.rf.a;
+        let carry1;
+        let carry2;
+        (a, carry1) = a.overflowing_sub(reg);
+        (a, carry2) = a.overflowing_sub(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
+        self.rf.a = a;
+
+        self.rf.f.set(Flags::Z, self.rf.a == 0);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.set(Flags::C, carry1 || carry2);
 
         Ok(1)
     }

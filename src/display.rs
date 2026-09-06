@@ -55,6 +55,7 @@ enum GraphicsLayer {
 
 struct LcdControl(u8);
 
+// From https://gbdev.io/pandocs/LCDC.html
 #[allow(unused)]
 impl LcdControl {
     const MAP1_RANGE: Range<usize> = VRAM_TILE_MAP1_START_ADDRESS - VRAM_START_ADDRESS
@@ -94,8 +95,13 @@ impl LcdControl {
         }
     }
 
-    // TODO: LCDC.2 - OBJ size
-    // TODO: LCDC.1 - OBJ enable
+    fn obj_stacked(&self) -> bool {
+        self.0 & (1 << 2) == (1 << 2)
+    }
+
+    fn obj_enabled(&self) -> bool {
+        self.0 & (1 << 1) == (1 << 1)
+    }
 
     fn bg_window_enable(&self) -> bool {
         self.0 & 1 == 1
