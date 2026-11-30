@@ -260,8 +260,12 @@ impl Gameboy<'_> {
                         )
                     })?;
 
-                self.display
-                    .update_scanline(scanline, &self.cpu.vram, &self.cpu.ioreg);
+                self.display.update_scanline(
+                    scanline,
+                    &self.cpu.vram,
+                    &self.cpu.oam,
+                    &self.cpu.ioreg,
+                );
 
                 self.cpu
                     .ioreg

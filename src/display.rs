@@ -108,6 +108,26 @@ impl LcdControl {
     }
 }
 
+#[derive(Debug)]
+struct ObjectAttribute {
+    pos_y: u8,
+    pos_x: u8,
+    tile_idx: u8,
+    flags: u8,
+}
+
+// TODO: https://gbdev.io/pandocs/OAM.html#object-priority-and-conflicts
+impl From<[u8; 4]> for ObjectAttribute {
+    fn from(bs: [u8; 4]) -> Self {
+        Self {
+            pos_y: bs[0],
+            pos_x: bs[1],
+            tile_idx: bs[2],
+            flags: bs[3],
+        }
+    }
+}
+
 impl Drop for Display {
     fn drop(&mut self) {
         // Not sure about this - investigate more
@@ -224,9 +244,23 @@ impl Display {
         Ok(())
     }
 
-    pub fn update_scanline(&mut self, scanline: usize, vram: &[u8], ioreg: &IoRegisters) {
+    pub fn update_scanline(
+        &mut self,
+        scanline: usize,
+        vram: &[u8],
+        oam: &[u8],
+        ioreg: &IoRegisters,
+    ) {
         let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
         let addressing_mode = lcdc.bg_window_address_mode();
+
+        // If we're at the end of the frame, then we compute all the non-visible
+        // scanlines for debugging.
+        let scanlines = if scanline == PIXELS_PER_VISIBLE_COL {
+            scanline..PIXELS_PER_FULL_SCREEN_COL
+        } else {
+            scanline..scanline + 1
+        };
 
         // Draw Background layer
         if lcdc.bg_window_enable() {
@@ -239,7 +273,7 @@ impl Display {
             }
 
             self.update_scanline_layer(
-                scanline,
+                scanlines.clone(),
                 vram,
                 addressing_mode,
                 &vram[lcdc.bg_tile_map()],
@@ -258,7 +292,7 @@ impl Display {
                 }
 
                 self.update_scanline_layer(
-                    scanline,
+                    scanlines.clone(),
                     vram,
                     addressing_mode,
                     &vram[lcdc.window_tile_map()],
@@ -267,25 +301,69 @@ impl Display {
                 );
             }
         }
+
+        // Draw objects
+        if lcdc.obj_enabled() {
+            if lcdc.obj_stacked() {
+                // 8x16
+                todo!()
+            } else {
+                // 8x8
+                let (chunks, remainder) = oam.as_chunks::<4>();
+
+                debug_assert_eq!(chunks.len(), 40);
+                debug_assert!(remainder.is_empty());
+
+                for scanline in scanlines {
+                    for chunk in chunks {
+                        let oa = ObjectAttribute::from(*chunk);
+
+                        // TODO: this check is probably bogus but saves time
+                        if chunk == &[0, 0, 0, 0] {
+                            continue;
+                        }
+
+                        // We are only concerned with the tiles that are on the current scanline
+                        if scanline < usize::from(oa.pos_y) || scanline > usize::from(oa.pos_y) + 8
+                        {
+                            continue;
+                        }
+
+                        let tile = Tile::from_map_index(
+                            oa.tile_idx,
+                            vram,
+                            TileIdType::Object,
+                            TileMapAddressingMode::Unsigned,
+                        );
+
+                        // TODO: deduplicate with update_scanline_layer()
+                        let y = scanline.wrapping_sub(16) % PIXELS_PER_FULL_SCREEN_ROW;
+                        for (pixel_idx, &pixel) in tile
+                            .get_line_pixels(scanline % PIXELS_PER_TILE)
+                            .iter()
+                            .enumerate()
+                        {
+                            let x = (usize::from(oa.pos_x) + pixel_idx).wrapping_sub(8)
+                                % PIXELS_PER_FULL_SCREEN_COL;
+                            let color = Self::PALETTE[usize::from(pixel)];
+                            let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
+                            self.pixels[idx] = color;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn update_scanline_layer(
         &mut self,
-        scanline: usize,
+        scanlines: Range<usize>,
         vram: &[u8],
         addressing_mode: TileMapAddressingMode,
         tile_map: &[u8],
         offset: (u8, u8),
         layer: GraphicsLayer,
     ) {
-        // If we're at the end of the frame, then we compute all the non-visible
-        // scanlines for ease of understanding. This will change eventually.
-        let scanlines = if scanline == PIXELS_PER_VISIBLE_COL {
-            scanline..PIXELS_PER_FULL_SCREEN_COL
-        } else {
-            scanline..scanline + 1
-        };
-
         for scanline in scanlines {
             // We are only concerned with the tiles that are on the current scanline
             let tile_map = {
@@ -308,7 +386,7 @@ impl Display {
                 .enumerate()
                 .for_each(|(tile_idx, tile)| {
                     let y = ((scanline).wrapping_sub(usize::from(offset.1)))
-                        % PIXELS_PER_FULL_SCREEN_COL;
+                        % PIXELS_PER_FULL_SCREEN_ROW;
                     for (pixel_idx, &pixel) in tile
                         .get_line_pixels(scanline % PIXELS_PER_TILE)
                         .iter()
@@ -358,7 +436,7 @@ impl Tile {
     }
 
     fn get_line_pixels(&self, line: usize) -> [u8; 8] {
-        assert!(line * 2 + 1 < BYTES_PER_TILE);
+        debug_assert!(line * 2 + 1 < BYTES_PER_TILE);
         let lsb = self.bytes[line * 2];
         let msb = self.bytes[line * 2 + 1];
 
