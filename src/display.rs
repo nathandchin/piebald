@@ -32,7 +32,6 @@ pub struct Display {
 }
 
 type PixelBuffer = [u8; PIXELS_PER_FULL_SCREEN_ROW * PIXELS_PER_FULL_SCREEN_COL * BYTES_PER_PIXEL];
-type LayerOffset = (u8, u8);
 
 #[allow(unused)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -45,12 +44,6 @@ enum TileIdType {
 enum TileMapAddressingMode {
     Unsigned,
     Signed,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum GraphicsLayer {
-    Background,
-    Window,
 }
 
 struct LcdControl(u8);
@@ -117,14 +110,20 @@ struct ObjectAttribute {
 }
 
 // TODO: https://gbdev.io/pandocs/OAM.html#object-priority-and-conflicts
-impl From<[u8; 4]> for ObjectAttribute {
-    fn from(bs: [u8; 4]) -> Self {
+impl From<&[u8; 4]> for ObjectAttribute {
+    fn from(bs: &[u8; 4]) -> Self {
         Self {
             pos_y: bs[0],
             pos_x: bs[1],
             tile_idx: bs[2],
             flags: bs[3],
         }
+    }
+}
+
+impl ObjectAttribute {
+    fn is_null(&self) -> bool {
+        self.pos_y == 0 && self.pos_x == 0 && self.tile_idx == 0 && self.flags == 0
     }
 }
 
@@ -244,6 +243,13 @@ impl Display {
         Ok(())
     }
 
+    fn set_pixel(&mut self, x: usize, y: usize, pixel: u8) {
+        // This is dependent on the chosen PIXEL_FORMAT
+        let color = Self::PALETTE[usize::from(pixel)];
+        let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
+        self.pixels[idx] = color;
+    }
+
     pub fn update_scanline(
         &mut self,
         scanline: usize,
@@ -252,7 +258,6 @@ impl Display {
         ioreg: &IoRegisters,
     ) {
         let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
-        let addressing_mode = lcdc.bg_window_address_mode();
 
         // If we're at the end of the frame, then we compute all the non-visible
         // scanlines for debugging.
@@ -262,73 +267,98 @@ impl Display {
             scanline..scanline + 1
         };
 
-        // Draw Background layer
-        if lcdc.bg_window_enable() {
-            let offset: LayerOffset = (
-                ioreg.get_reg(IoRegisterOffset::SCX),
-                ioreg.get_reg(IoRegisterOffset::SCY),
-            );
-            if offset.0 != 0 {
-                todo!("BG scrolling with SCX");
-            }
-
-            self.update_scanline_layer(
-                scanlines.clone(),
-                vram,
-                addressing_mode,
-                &vram[lcdc.bg_tile_map()],
-                offset,
-                GraphicsLayer::Background,
-            );
-
-            // Draw Window layer
-            if lcdc.is_window_enabled() {
-                let offset: LayerOffset = (
-                    ioreg.get_reg(IoRegisterOffset::WX),
-                    ioreg.get_reg(IoRegisterOffset::WY),
-                );
-                if offset != (0, 0) {
-                    todo!("Window scrolling wtih WX and WY");
-                }
-
-                self.update_scanline_layer(
-                    scanlines.clone(),
-                    vram,
-                    addressing_mode,
-                    &vram[lcdc.window_tile_map()],
-                    offset,
-                    GraphicsLayer::Window,
-                );
-            }
+        fn get_range_on_scanline(scanline: usize) -> Range<usize> {
+            let start = scanline / PIXELS_PER_TILE * TILES_PER_ROW;
+            let end = start + TILES_PER_ROW;
+            start..end
         }
 
-        // Draw objects
-        if lcdc.obj_enabled() {
-            if lcdc.obj_stacked() {
-                // 8x16
-                todo!()
-            } else {
-                // 8x8
-                let (chunks, remainder) = oam.as_chunks::<4>();
+        for scanline in scanlines {
+            // Draw Background layer
+            if lcdc.bg_window_enable() {
+                let mode = lcdc.bg_window_address_mode();
 
-                debug_assert_eq!(chunks.len(), 40);
-                debug_assert!(remainder.is_empty());
+                if ioreg.get_reg(IoRegisterOffset::SCX) != 0 {
+                    todo!("BG scrolling with SCX");
+                }
+                let bg_tiles = vram[lcdc.bg_tile_map()][get_range_on_scanline(scanline)]
+                    .iter()
+                    .map(|&idx| {
+                        Tile::from_map_index(idx, vram, TileIdType::BackgroundWindow, mode)
+                    });
+                for (tile_idx, tile) in bg_tiles.enumerate() {
+                    let y = (scanline
+                        .wrapping_sub(usize::from(ioreg.get_reg(IoRegisterOffset::SCY))))
+                        % PIXELS_PER_FULL_SCREEN_ROW;
+                    for (pixel_idx, &pixel) in tile
+                        .get_line_pixels(scanline % PIXELS_PER_TILE)
+                        .iter()
+                        .enumerate()
+                    {
+                        let x = pixel_idx + (tile_idx * PIXELS_PER_TILE);
+                        self.set_pixel(x, y, pixel);
+                    }
+                }
 
-                for scanline in scanlines {
-                    for chunk in chunks {
-                        let oa = ObjectAttribute::from(*chunk);
-
-                        // TODO: this check is probably bogus but saves time
-                        if chunk == &[0, 0, 0, 0] {
-                            continue;
-                        }
-
-                        // We are only concerned with the tiles that are on the current scanline
-                        if scanline < usize::from(oa.pos_y) || scanline > usize::from(oa.pos_y) + 8
+                // Draw Window layer
+                if lcdc.is_window_enabled() {
+                    if ioreg.get_reg(IoRegisterOffset::WX) != 0
+                        || ioreg.get_reg(IoRegisterOffset::WY) != 0
+                    {
+                        todo!("Window scrolling wtih WX and WY");
+                    }
+                    let window_tiles = vram[lcdc.window_tile_map()]
+                        [get_range_on_scanline(scanline)]
+                    .iter()
+                    .map(|&idx| {
+                        Tile::from_map_index(idx, vram, TileIdType::BackgroundWindow, mode)
+                    });
+                    for (tile_idx, tile) in window_tiles.enumerate() {
+                        let y = scanline;
+                        for (pixel_idx, &pixel) in tile
+                            .get_line_pixels(scanline % PIXELS_PER_TILE)
+                            .iter()
+                            .enumerate()
                         {
-                            continue;
+                            // Window has no transparency - https://gbdev.io/pandocs/Graphics.html#window
+                            if pixel == 0 {
+                                continue;
+                            }
+                            let x = pixel_idx + (tile_idx * PIXELS_PER_TILE);
+                            self.set_pixel(x, y, pixel);
                         }
+                    }
+                }
+            }
 
+            // Draw objects
+            if lcdc.obj_enabled() {
+                if lcdc.obj_stacked() {
+                    // 8x16
+                    todo!("Draw double-height objects")
+                } else {
+                    // 8x8
+                    let (chunks, remainder) = oam.as_chunks::<4>();
+                    debug_assert_eq!(chunks.len(), 40);
+                    debug_assert!(remainder.is_empty());
+
+                    // TODO: replace with filter_map() for speed?
+                    let object_attributes = chunks.iter().map(ObjectAttribute::from).filter(|oa| {
+                        // FIXME: This filters out object attributes which are just zeroes. This
+                        // speeds things up since uninitialized object attributes are all zero, but
+                        // I am not certain if this is correct since this might actually be a valid
+                        // object attribute.
+                        !oa.is_null()
+                            // If object is not touching the current scanline, skip it.
+                            // Unfortunately we can't look at only a range of OAM like we could for
+                            // VRAM, since object attributes aren't ordered according to position
+                            // like background and window tiles are. So we have to iterate over all
+                            // object attributes for each scanline.
+                            && usize::from(oa.pos_y) < scanline
+                            && scanline <= usize::from(oa.pos_y) + 8
+                    });
+
+                    for oa in object_attributes {
                         let tile = Tile::from_map_index(
                             oa.tile_idx,
                             vram,
@@ -336,73 +366,21 @@ impl Display {
                             TileMapAddressingMode::Unsigned,
                         );
 
-                        // TODO: deduplicate with update_scanline_layer()
+                        // https://gbdev.io/pandocs/OAM.html#byte-0--y-position
                         let y = scanline.wrapping_sub(16) % PIXELS_PER_FULL_SCREEN_ROW;
                         for (pixel_idx, &pixel) in tile
                             .get_line_pixels(scanline % PIXELS_PER_TILE)
                             .iter()
                             .enumerate()
                         {
+                            // https://gbdev.io/pandocs/OAM.html#byte-1--x-position
                             let x = (usize::from(oa.pos_x) + pixel_idx).wrapping_sub(8)
                                 % PIXELS_PER_FULL_SCREEN_COL;
-                            let color = Self::PALETTE[usize::from(pixel)];
-                            let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
-                            self.pixels[idx] = color;
+                            self.set_pixel(x, y, pixel);
                         }
                     }
                 }
             }
-        }
-    }
-
-    fn update_scanline_layer(
-        &mut self,
-        scanlines: Range<usize>,
-        vram: &[u8],
-        addressing_mode: TileMapAddressingMode,
-        tile_map: &[u8],
-        offset: (u8, u8),
-        layer: GraphicsLayer,
-    ) {
-        for scanline in scanlines {
-            // We are only concerned with the tiles that are on the current scanline
-            let tile_map = {
-                let start = scanline / PIXELS_PER_TILE * TILES_PER_ROW;
-                let end = start + TILES_PER_ROW;
-                &tile_map[start..end]
-            };
-
-            tile_map
-                .iter()
-                // Map list of tile indices -> list of tile structs
-                .map(|&tile_idx| {
-                    Tile::from_map_index(
-                        tile_idx,
-                        vram,
-                        TileIdType::BackgroundWindow,
-                        addressing_mode,
-                    )
-                })
-                .enumerate()
-                .for_each(|(tile_idx, tile)| {
-                    let y = ((scanline).wrapping_sub(usize::from(offset.1)))
-                        % PIXELS_PER_FULL_SCREEN_ROW;
-                    for (pixel_idx, &pixel) in tile
-                        .get_line_pixels(scanline % PIXELS_PER_TILE)
-                        .iter()
-                        .enumerate()
-                    {
-                        if layer != GraphicsLayer::Background && pixel == 0 {
-                            continue;
-                        }
-                        let x = pixel_idx + (tile_idx * PIXELS_PER_TILE);
-                        let color = Self::PALETTE[usize::from(pixel)];
-
-                        // This is dependent on the chosen PIXEL_FORMAT
-                        let idx = (x + y * PIXELS_PER_FULL_SCREEN_ROW) * BYTES_PER_PIXEL;
-                        self.pixels[idx] = color;
-                    }
-                });
         }
     }
 }
