@@ -209,7 +209,7 @@ impl Display {
 
     pub fn draw(&mut self, frame: usize, ioreg: &IoRegisters) -> Result<()> {
         let mut d = self.rl.begin_drawing(&self.rt);
-        let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
+        let lcdc = LcdControl(ioreg[IoRegisterOffset::LCDC]);
 
         if lcdc.is_lcd_on() {
             self.texture.update_texture(&self.pixels)?;
@@ -257,7 +257,7 @@ impl Display {
         oam: &[u8],
         ioreg: &IoRegisters,
     ) {
-        let lcdc = LcdControl(ioreg.get_reg(IoRegisterOffset::LCDC));
+        let lcdc = LcdControl(ioreg[IoRegisterOffset::LCDC]);
 
         // If we're at the end of the frame, then we compute all the non-visible
         // scanlines for debugging.
@@ -278,7 +278,7 @@ impl Display {
             if lcdc.bg_window_enable() {
                 let mode = lcdc.bg_window_address_mode();
 
-                if ioreg.get_reg(IoRegisterOffset::SCX) != 0 {
+                if ioreg[IoRegisterOffset::SCX] != 0 {
                     todo!("BG scrolling with SCX");
                 }
                 let bg_tiles = vram[lcdc.bg_tile_map()][get_range_on_scanline(scanline)]
@@ -287,8 +287,7 @@ impl Display {
                         Tile::from_map_index(idx, vram, TileIdType::BackgroundWindow, mode)
                     });
                 for (tile_idx, tile) in bg_tiles.enumerate() {
-                    let y = (scanline
-                        .wrapping_sub(usize::from(ioreg.get_reg(IoRegisterOffset::SCY))))
+                    let y = (scanline.wrapping_sub(usize::from(ioreg[IoRegisterOffset::SCY])))
                         % PIXELS_PER_FULL_SCREEN_ROW;
                     for (pixel_idx, &pixel) in tile
                         .get_line_pixels(scanline % PIXELS_PER_TILE)
@@ -302,9 +301,7 @@ impl Display {
 
                 // Draw Window layer
                 if lcdc.is_window_enabled() {
-                    if ioreg.get_reg(IoRegisterOffset::WX) != 0
-                        || ioreg.get_reg(IoRegisterOffset::WY) != 0
-                    {
+                    if ioreg[IoRegisterOffset::WX] != 0 || ioreg[IoRegisterOffset::WY] != 0 {
                         todo!("Window scrolling wtih WX and WY");
                     }
                     let window_tiles = vram[lcdc.window_tile_map()]

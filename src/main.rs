@@ -181,6 +181,20 @@ struct IoRegisters {
     cycles_since_div_inc: usize,
 }
 
+impl std::ops::Index<IoRegisterOffset> for IoRegisters {
+    type Output = u8;
+
+    fn index(&self, index: IoRegisterOffset) -> &Self::Output {
+        &self.dat[index as usize - IOREG_START_ADDRESS]
+    }
+}
+
+impl std::ops::IndexMut<IoRegisterOffset> for IoRegisters {
+    fn index_mut(&mut self, index: IoRegisterOffset) -> &mut Self::Output {
+        &mut self.dat[index as usize - IOREG_START_ADDRESS]
+    }
+}
+
 impl IoRegisters {
     fn new() -> Self {
         let mut res = Self {
@@ -190,16 +204,8 @@ impl IoRegisters {
             cycles_since_div_inc: 0,
         };
         // No mode selected, all inputs buttons release
-        res.set_reg(IoRegisterOffset::JOYP, 0xf);
+        res[IoRegisterOffset::JOYP] = 0xf;
         res
-    }
-
-    fn get_reg(&self, reg: IoRegisterOffset) -> u8 {
-        self.dat[reg as usize - IOREG_START_ADDRESS]
-    }
-
-    fn set_reg(&mut self, reg: IoRegisterOffset, val: u8) {
-        self.dat[reg as usize - IOREG_START_ADDRESS] = val;
     }
 
     /// Check current DIV value against cycles_since_div_inc and adjust both as
@@ -212,10 +218,7 @@ impl IoRegisters {
 
         if self.cycles_since_div_inc > M_CYCLES_PER_DIV_INC {
             for _ in 0..self.cycles_since_div_inc / M_CYCLES_PER_DIV_INC {
-                self.set_reg(
-                    IoRegisterOffset::DIV,
-                    self.get_reg(IoRegisterOffset::DIV).wrapping_add(1),
-                );
+                self[IoRegisterOffset::DIV] = self[IoRegisterOffset::DIV].wrapping_add(1);
                 self.cycles_since_div_inc -= M_CYCLES_PER_DIV_INC;
             }
         }
@@ -223,7 +226,7 @@ impl IoRegisters {
 
     fn update_input(&mut self, display: &Display) {
         let inputs = display.get_inputs();
-        let joyp = self.get_reg(IoRegisterOffset::JOYP);
+        let joyp = self[IoRegisterOffset::JOYP];
         let new_joyp = if joyp & 0x30 == 0x10 {
             // Buttons
             joyp | inputs.get_button_repr()
@@ -234,7 +237,7 @@ impl IoRegisters {
             // Invalid - reads as all buttons released
             joyp | 0xf
         };
-        self.set_reg(IoRegisterOffset::JOYP, new_joyp);
+        self[IoRegisterOffset::JOYP] = new_joyp;
     }
 }
 
@@ -267,15 +270,10 @@ impl Gameboy<'_> {
                     &self.cpu.ioreg,
                 );
 
-                self.cpu
-                    .ioreg
-                    .set_reg(IoRegisterOffset::LY, scanline.try_into()?);
+                self.cpu.ioreg[IoRegisterOffset::LY] = scanline.try_into()?;
 
-                if self.cpu.ioreg.get_reg(IoRegisterOffset::LY) == 144 {
-                    self.cpu.ioreg.set_reg(
-                        IoRegisterOffset::IF,
-                        self.cpu.ioreg.get_reg(IoRegisterOffset::IF) | INTERRUPT_MASK_VBLANK,
-                    );
+                if self.cpu.ioreg[IoRegisterOffset::LY] == 144 {
+                    self.cpu.ioreg[IoRegisterOffset::IF] |= INTERRUPT_MASK_VBLANK;
                 }
             }
 
@@ -635,8 +633,7 @@ impl<'rom> SimpleDmg<'rom> {
                 let actual_addr = usize::from(address);
 
                 // Boot ROM mapped
-                let res = if self.ioreg.get_reg(IoRegisterOffset::BANK) == 0 && actual_addr < 0x100
-                {
+                let res = if self.ioreg[IoRegisterOffset::BANK] == 0 && actual_addr < 0x100 {
                     self.boot_rom.get(actual_addr).copied()
                 } else {
                     self.rom.get(actual_addr).copied()
@@ -704,7 +701,7 @@ impl<'rom> SimpleDmg<'rom> {
             // IO Registers
             0xFF00..0xFF80 => {
                 if let Some(reg) = IoRegisterOffset::from_repr(address) {
-                    let res = self.ioreg.get_reg(reg);
+                    let res = self.ioreg[reg];
                     debug!("Read {res:#x} from IO register at {address:#x}");
                     Ok(res)
                 } else {
@@ -760,7 +757,7 @@ impl<'rom> SimpleDmg<'rom> {
                 let actual_addr = usize::from(address);
 
                 // Boot ROM mapped
-                if self.ioreg.get_reg(IoRegisterOffset::BANK) == 0 && actual_addr < 0x100 {
+                if self.ioreg[IoRegisterOffset::BANK] == 0 && actual_addr < 0x100 {
                     return Err(eyre!("Cannot write to boot ROM"));
                 }
 
@@ -820,7 +817,7 @@ impl<'rom> SimpleDmg<'rom> {
                     debug!("Write {data:#x} to IO register {reg:?} ({address:#x})");
                     match reg {
                         IoRegisterOffset::JOYP => {
-                            self.ioreg.set_reg(IoRegisterOffset::JOYP, data & 0x30);
+                            self.ioreg[IoRegisterOffset::JOYP] = data & 0x30;
                         }
                         IoRegisterOffset::OAM => {
                             self.oam_dma_triggered = Some(OamDmaState {
@@ -835,7 +832,7 @@ impl<'rom> SimpleDmg<'rom> {
                                 .transpose()
                                 .wrap_err("Could not write data to serial file")?;
                         }
-                        _ => self.ioreg.set_reg(reg, data),
+                        _ => self.ioreg[reg] = data,
                     }
                     Ok(())
                 } else {
@@ -906,8 +903,8 @@ impl<'rom> SimpleDmg<'rom> {
          * enable bit is turned on."
          */
         {
-            let ly = self.ioreg.get_reg(IoRegisterOffset::LY);
-            if (ly == self.ioreg.get_reg(IoRegisterOffset::LYC)) // LYC
+            let ly = self.ioreg[IoRegisterOffset::LY];
+            if (ly == self.ioreg[IoRegisterOffset::LYC]) // LYC
                     // Mode 2
                     || (ly < 144 && dot == 0)
                     // Mode 0
@@ -915,10 +912,7 @@ impl<'rom> SimpleDmg<'rom> {
                     // Mode 1
                     || (144 <= ly && dot == 0)
             {
-                self.ioreg.set_reg(
-                    IoRegisterOffset::IF,
-                    self.ioreg.get_reg(IoRegisterOffset::IF) | INTERRUPT_MASK_LCD,
-                );
+                self.ioreg[IoRegisterOffset::IF] |= INTERRUPT_MASK_LCD;
             }
         }
 
@@ -932,17 +926,12 @@ impl<'rom> SimpleDmg<'rom> {
                 (INTERRUPT_MASK_SERIAL, 0x58),
                 (INTERRUPT_MASK_JOYPAD, 0x60),
             ] {
-                if self.ioreg.get_reg(IoRegisterOffset::IF) & mask == mask
-                    && self.ioreg.ie & mask == mask
-                {
+                if self.ioreg[IoRegisterOffset::IF] & mask == mask && self.ioreg.ie & mask == mask {
                     debug!("Service interrupt mask={mask:#x}, handler={handler:#x}");
 
                     // IME and relevant IF bit are reset upon servicing
                     self.ioreg.interrupts_enabled = false;
-                    self.ioreg.set_reg(
-                        IoRegisterOffset::IF,
-                        self.ioreg.get_reg(IoRegisterOffset::IF) & !mask,
-                    );
+                    self.ioreg[IoRegisterOffset::IF] &= !mask;
 
                     // Nearly identical to `call`; we push PC to stack and
                     // set PC to the appropriate handler
