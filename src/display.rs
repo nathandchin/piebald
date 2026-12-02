@@ -197,6 +197,9 @@ impl Display {
         /*
          * Emulator
          */
+        if self.rl.is_key_down(KeyboardKey::KEY_R) {
+            res.dump = true;
+        }
         if self.rl.is_key_down(KeyboardKey::KEY_SPACE) {
             res.warp = true;
         }

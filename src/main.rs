@@ -11,7 +11,7 @@ use std::{
 use bitflags::bitflags;
 use clap::Parser;
 use eyre::{Context, OptionExt, Result, eyre};
-use log::{debug, trace};
+use log::{debug, info, trace, warn};
 use strum_macros::FromRepr;
 
 #[derive(Parser, Debug)]
@@ -287,6 +287,10 @@ impl Gameboy<'_> {
                 break Ok(());
             }
 
+            if inputs.dump {
+                eprintln!("{:x?}", self.cpu.rf);
+            }
+
             if !inputs.warp {
                 let elapsed = Instant::now().duration_since(frame_start);
                 if elapsed < FRAME_DURATION {
@@ -316,6 +320,7 @@ struct InputState {
     start: bool,
 
     // Emulator-specific
+    dump: bool,
     warp: bool,
     end: bool,
 }
@@ -992,22 +997,12 @@ impl<'rom> SimpleDmg<'rom> {
             check_cycles!(if cb_prefixed {
                 match Self::CB_OPCODES[usize::from(opcode)] {
                     Some(f) => f(self, opcode)?,
-                    None => {
-                        return Err(eyre!(
-                            "CB-prefixed opcode not yet implemented: {opcode:#x} ({:#x})",
-                            self.rf.pc
-                        ));
-                    }
+                    None => self.unimplemented_opcode(opcode, true)?,
                 }
             } else {
                 match Self::OPCODES[usize::from(opcode)] {
                     Some(f) => f(self, opcode)?,
-                    None => {
-                        return Err(eyre!(
-                            "Opcode not yet implemented: {opcode:#x} ({:#x})",
-                            self.rf.pc
-                        ));
-                    }
+                    None => self.unimplemented_opcode(opcode, false)?,
                 }
             });
         }
@@ -1091,6 +1086,21 @@ impl<'rom> SimpleDmg<'rom> {
      * The ordering of the opcode functions is inspired by
      * https://gbdev.io/pandocs/CPU_Instruction_Set.html
      */
+
+    fn unimplemented_opcode(&mut self, opcode: u8, is_cb: bool) -> Result<usize> {
+        if is_cb {
+            warn!(
+                "CB-prefixed opcode not yet implemented: {opcode:#x} (pc={:#x})",
+                self.rf.pc
+            );
+        } else {
+            warn!(
+                "Opcode not yet implemented: {opcode:#x} (pc={:#x})",
+                self.rf.pc
+            );
+        }
+        Ok(1)
+    }
 
     fn nop(&mut self, _opcode: u8) -> Result<usize> {
         trace!("NOP");
