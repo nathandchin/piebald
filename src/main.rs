@@ -1068,7 +1068,7 @@ impl<'rom> SimpleDmg<'rom> {
         // 0xe0-0xef
         Some(Self::ldh_imm8mem_a), Some(Self::pop_r16stk), Some(Self::ldh_cmem_a), None, None, Some(Self::push_r16stk), Some(Self::and_a_imm8), Some(Self::rst_tgt3), Some(Self::add_sp_imm8), Some(Self::jp_hl), Some(Self::ld_imm16mem_a), None, None, None, Some(Self::xor_a_imm8), Some(Self::rst_tgt3),
         // 0xf0-0xff
-        Some(Self::ldh_a_imm8mem), Some(Self::pop_r16stk), None, Some(Self::di), None, Some(Self::push_r16stk), Some(Self::or_a_imm8), Some(Self::rst_tgt3), Some(Self::ld_hl_spimm8), Some(Self::ld_sp_hl), Some(Self::ld_a_imm16mem), Some(Self::ei), None, None, Some(Self::cp_a_imm8), Some(Self::rst_tgt3),
+        Some(Self::ldh_a_imm8mem), Some(Self::pop_r16stk), Some(Self::ldh_a_cmem), Some(Self::di), None, Some(Self::push_r16stk), Some(Self::or_a_imm8), Some(Self::rst_tgt3), Some(Self::ld_hl_spimm8), Some(Self::ld_sp_hl), Some(Self::ld_a_imm16mem), Some(Self::ei), None, None, Some(Self::cp_a_imm8), Some(Self::rst_tgt3),
     ];
 
     #[rustfmt::skip]
@@ -1209,7 +1209,12 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::N);
         self.rf.f.set(Flags::Z, new_n == 0);
 
-        Ok(1)
+        if reg == 6 {
+            // (HL)
+            Ok(3)
+        } else {
+            Ok(1)
+        }
     }
 
     fn dec_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1226,7 +1231,12 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::N);
         self.rf.f.set(Flags::Z, new_n == 0);
 
-        Ok(1)
+        if reg == 6 {
+            // (HL)
+            Ok(3)
+        } else {
+            Ok(1)
+        }
     }
 
     fn ld_r8_imm8(&mut self, opcode: u8) -> Result<usize> {
@@ -1234,7 +1244,13 @@ impl<'rom> SimpleDmg<'rom> {
         let reg = opcode >> 3;
         trace!("LD {},{n:#x}", Self::get_r8_name(opcode >> 3));
         self.set_r8(reg, n)?;
-        Ok(2)
+
+        if reg == 6 {
+            // (HL)
+            Ok(3)
+        } else {
+            Ok(2)
+        }
     }
 
     fn rlca(&mut self, _opcode: u8) -> Result<usize> {
@@ -1285,7 +1301,7 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, curr0 == 1);
 
-        Ok(2)
+        Ok(1)
     }
 
     fn cpl(&mut self, _opcode: u8) -> Result<usize> {
@@ -1350,7 +1366,12 @@ impl<'rom> SimpleDmg<'rom> {
             Self::get_r8_name(r_src)
         );
         self.set_r8(r_dst, self.get_r8(r_src)?)?;
-        Ok(1)
+        if r_dst == 6 || r_src == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn add_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1369,7 +1390,12 @@ impl<'rom> SimpleDmg<'rom> {
         );
         self.rf.f.set(Flags::C, carry);
 
-        Ok(1)
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn sub_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1388,7 +1414,12 @@ impl<'rom> SimpleDmg<'rom> {
         );
         self.rf.f.set(Flags::C, carry);
 
-        Ok(1)
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn sbc_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1407,7 +1438,12 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.set(Flags::H, false); // FIXME
         self.rf.f.set(Flags::C, carry1 || carry2);
 
-        Ok(1)
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn and_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1418,7 +1454,13 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::N);
         self.rf.f.insert(Flags::H);
         self.rf.f.remove(Flags::C);
-        Ok(1)
+
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn xor_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1429,7 +1471,13 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::H);
         self.rf.f.remove(Flags::N);
         self.rf.f.set(Flags::Z, self.rf.a == 0);
-        Ok(1)
+
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn or_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1440,7 +1488,13 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::H);
         self.rf.f.remove(Flags::N);
         self.rf.f.set(Flags::Z, self.rf.a == 0);
-        Ok(1)
+
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn cp_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -1457,7 +1511,13 @@ impl<'rom> SimpleDmg<'rom> {
         );
         self.rf.f.set(Flags::C, carry);
 
-        Ok(1)
+
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
     }
 
     fn add_a_imm8(&mut self, _opcode: u8) -> Result<usize> {
@@ -1795,6 +1855,13 @@ impl<'rom> SimpleDmg<'rom> {
         trace!("LD ({nn:#x}),A");
         self.write(nn, self.rf.a)?;
         Ok(4)
+    }
+
+    fn ldh_a_cmem(&mut self, _opcode: u8) -> Result<usize> {
+        trace!("LDH A,(C)");
+        let address = u16::from_be_bytes([0xff, self.rf.a]);
+        self.write(address, self.rf.c)?;
+        Ok(2)
     }
 
     fn ldh_a_imm8mem(&mut self, _opcode: u8) -> Result<usize> {
