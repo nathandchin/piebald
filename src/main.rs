@@ -179,6 +179,7 @@ struct IoRegisters {
     ie: u8,
 
     cycles_since_div_inc: usize,
+    cycles_since_tima_inc: usize,
 }
 
 impl std::ops::Index<IoRegisterOffset> for IoRegisters {
@@ -202,6 +203,7 @@ impl IoRegisters {
             interrupts_enabled: true,
             ie: 0,
             cycles_since_div_inc: 0,
+            cycles_since_tima_inc: 0,
         };
         // No mode selected, all inputs buttons release
         res[IoRegisterOffset::JOYP] = 0xf;
@@ -220,6 +222,27 @@ impl IoRegisters {
             for _ in 0..self.cycles_since_div_inc / M_CYCLES_PER_DIV_INC {
                 self[IoRegisterOffset::DIV] = self[IoRegisterOffset::DIV].wrapping_add(1);
                 self.cycles_since_div_inc -= M_CYCLES_PER_DIV_INC;
+            }
+        }
+
+        // https://gbdev.io/pandocs/Timer_and_Divider_Registers.html#ff07--tac-timer-control
+        let m_cycles_tac = match self[IoRegisterOffset::TAC] & 0b11 {
+            0 => 256,
+            1 => 4,
+            2 => 16,
+            3 => 64,
+            _ => unreachable!(),
+        };
+        info!("{}", self.cycles_since_tima_inc);
+        if self.cycles_since_tima_inc > m_cycles_tac {
+            for _ in 0..self.cycles_since_tima_inc / m_cycles_tac {
+                if let Some(new_tima) = self[IoRegisterOffset::TIMA].checked_add(1) {
+                    self[IoRegisterOffset::TIMA] = new_tima;
+                } else {
+                    info!("requesting timer interrupt m_cycles_tac={m_cycles_tac}");
+                    self[IoRegisterOffset::IF] |= INTERRUPT_MASK_TIMER;
+                }
+                self.cycles_since_tima_inc -= m_cycles_tac;
             }
         }
     }
@@ -963,14 +986,16 @@ impl<'rom> SimpleDmg<'rom> {
     fn execute_scanline(&mut self, display: &Display) -> Result<usize> {
         let mut cycles = 0;
 
-        // This is used throughout the execution loop so that no more M-cycles
-        // are executed than could fit in a scanline. Also updates the counter
-        // for DIV increments.
+        // This is used throughout the execution loop so that no more M-cycles are executed than
+        // could fit in a scanline. Also updates the counters for DIV and TIMA increments.
         macro_rules! check_cycles {
             ($e:expr) => {{
                 let c = $e;
                 cycles += c;
                 self.ioreg.cycles_since_div_inc += c;
+                if self.ioreg[IoRegisterOffset::TAC] & (1 << 2) == (1 << 2) {
+                    self.ioreg.cycles_since_tima_inc += c;
+                }
                 if cycles >= M_CYCLES_PER_SCANLINE {
                     break;
                 }
