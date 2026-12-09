@@ -2,6 +2,9 @@ This test suite comes from
 https://github.com/raddad772/jsmoo/tree/b574727bfe897de95144f18054866606c5ba3600/misc/tests/GeneratedTests/sm83.
 The test cases have been compressed to save space.
 
+The emulator's timings are only "accurate" to the resolution of single
+instructions, so the `cycles` portion of the test cases is not used.
+
 ---
 
 Very quick overview of SM83 per-instruction tests
