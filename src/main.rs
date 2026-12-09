@@ -3,6 +3,7 @@ mod display;
 use display::{Display, SCANLINES_PER_FRAME};
 
 use std::{
+    collections::HashMap,
     fs::File,
     io::{Read, Write},
     time::{Duration, Instant},
@@ -11,7 +12,7 @@ use std::{
 use bitflags::bitflags;
 use clap::Parser;
 use eyre::{Context, OptionExt, Result, eyre};
-use log::{debug, info, trace, warn};
+use log::{debug, trace, warn};
 use strum_macros::FromRepr;
 
 #[derive(Parser, Debug)]
@@ -233,13 +234,11 @@ impl IoRegisters {
             3 => 64,
             _ => unreachable!(),
         };
-        info!("{}", self.cycles_since_tima_inc);
         if self.cycles_since_tima_inc > m_cycles_tac {
             for _ in 0..self.cycles_since_tima_inc / m_cycles_tac {
                 if let Some(new_tima) = self[IoRegisterOffset::TIMA].checked_add(1) {
                     self[IoRegisterOffset::TIMA] = new_tima;
                 } else {
-                    info!("requesting timer interrupt m_cycles_tac={m_cycles_tac}");
                     self[IoRegisterOffset::IF] |= INTERRUPT_MASK_TIMER;
                 }
                 self.cycles_since_tima_inc -= m_cycles_tac;
@@ -265,12 +264,12 @@ impl IoRegisters {
 }
 
 #[derive(Debug)]
-struct Gameboy<'rom> {
-    cpu: SimpleDmg<'rom>,
+struct Gameboy {
+    cpu: SimpleDmg,
     display: Display,
 }
 
-impl Gameboy<'_> {
+impl Gameboy {
     fn run(&mut self) -> Result<()> {
         let mut frame = 0;
 
@@ -300,9 +299,9 @@ impl Gameboy<'_> {
                 }
             }
 
-            self.display.draw(frame, &self.cpu.ioreg)?;
-
             frame += 1;
+
+            self.display.draw(frame, &self.cpu.ioreg)?;
 
             let inputs = self.display.get_inputs();
 
@@ -385,14 +384,27 @@ impl InputState {
 }
 
 #[derive(Debug)]
-struct SimpleDmg<'rom> {
+struct SimpleDmg {
     rf: RegisterFile,
+
+    // This is used in test mode to test opcodes without any memory mapping or IO registers. If this
+    // is not None, then the below memory regions are used.
+    //
+    // TODO: extract this into a MemoryMap trait that has different implementations for test and for
+    // normal use.
+    //
+    // We use a HashMap here instead of a flat array because, although the tests supposedly require
+    // 64K of memory, most of the test cases just rely a handful of spots in memory, so 64K per test
+    // per opcode would be insanely wasteful.
+    flat_ram: Option<HashMap<u16, u8>>,
+
     vram: Vec<u8>,
     oam: Vec<u8>,
     ram: Vec<u8>, // stores both WRAM banks as well as HRAM
-    rom: &'rom [u8],
+    rom: Vec<u8>,
     wom: Vec<u8>, // WOM :)
-    boot_rom: &'rom [u8],
+    boot_rom: Vec<u8>,
+
     ioreg: IoRegisters,
     oam_dma_triggered: Option<OamDmaState>,
     serial: Option<File>,
@@ -447,20 +459,21 @@ bitflags! {
     }
 }
 
-type OpcodeFn<'rom> = fn(&mut SimpleDmg<'rom>, opcode: u8) -> Result<usize, eyre::ErrReport>;
+type OpcodeFn = fn(&mut SimpleDmg, opcode: u8) -> Result<usize, eyre::ErrReport>;
 
-impl<'rom> SimpleDmg<'rom> {
-    pub fn new_with_bootrom(boot_rom: &'rom [u8], rom: &'rom [u8], serial: Option<File>) -> Self {
+impl SimpleDmg {
+    pub fn new_with_bootrom(boot_rom: &[u8], rom: &[u8], serial: Option<File>) -> Self {
         let ram = vec![0; WRAM_SIZE + HRAM_SIZE];
 
         Self {
             rf: RegisterFile::default(),
+            flat_ram: None,
             ram,
             vram: vec![0; VRAM_SIZE],
             oam: vec![0; OAM_SIZE],
-            rom,
+            rom: rom.to_vec(),
             wom: vec![],
-            boot_rom,
+            boot_rom: boot_rom.to_vec(),
             ioreg: IoRegisters::new(),
             oam_dma_triggered: None,
             serial,
@@ -654,6 +667,11 @@ impl<'rom> SimpleDmg<'rom> {
     }
 
     fn read(&self, address: u16) -> Result<u8> {
+        if let Some(map) = &self.flat_ram {
+            let res = map.get(&address).unwrap_or(&0);
+            return Ok(*res);
+        }
+
         // Ranges from https://gbdev.io/pandocs/Memory_Map.html
         match address {
             // 16 KiB ROM bank 00
@@ -778,6 +796,11 @@ impl<'rom> SimpleDmg<'rom> {
     }
 
     fn write(&mut self, address: u16, data: u8) -> Result<()> {
+        if let Some(map) = &mut self.flat_ram {
+            map.insert(address, data);
+            return Ok(());
+        }
+
         // Ranges from https://gbdev.io/pandocs/Memory_Map.html
         match address {
             // 16 KiB ROM bank 00
@@ -1007,42 +1030,44 @@ impl<'rom> SimpleDmg<'rom> {
             self.ioreg.handle_timer_inc();
             check_cycles!(self.handle_interrupts(cycles * DOTS_PER_M_CYCLE)?);
             check_cycles!(self.handle_oam_dma_transfer(M_CYCLES_PER_SCANLINE - cycles)?);
-
-            // Get next opcode
-            let mut cb_prefixed = false;
-            let mut opcode = self.read_pc_inc()?;
-            debug!("pc:{:#x}, opcode:{:#x}", self.rf.pc, opcode);
-            if opcode == 0xcb {
-                cb_prefixed = true;
-                opcode = self.read_pc_inc()?;
-                debug!("pc:{:#x}, opcode:{:#x}", self.rf.pc, opcode);
-            }
-
-            // Dispatch
-            check_cycles!(if cb_prefixed {
-                match Self::CB_OPCODES[usize::from(opcode)] {
-                    Some(f) => f(self, opcode)?,
-                    None => self.unimplemented_opcode(opcode, true)?,
-                }
-            } else {
-                match Self::OPCODES[usize::from(opcode)] {
-                    Some(f) => f(self, opcode)?,
-                    None => self.unimplemented_opcode(opcode, false)?,
-                }
-            });
+            check_cycles!(self.step_m_cycle()?);
         }
 
         Ok(cycles)
     }
 
+    fn step_m_cycle(&mut self) -> Result<usize> {
+        // Get next opcode
+        let mut cb_prefixed = false;
+        let mut opcode = self.read_pc_inc()?;
+        debug!("pc:{:#x}, opcode:{:#x}", self.rf.pc, opcode);
+        if opcode == 0xcb {
+            cb_prefixed = true;
+            opcode = self.read_pc_inc()?;
+            debug!("pc:{:#x}, opcode:{:#x}", self.rf.pc, opcode);
+        }
+
+        if cb_prefixed {
+            match Self::CB_OPCODES[usize::from(opcode)] {
+                Some(f) => f(self, opcode),
+                None => self.unimplemented_opcode(opcode, true),
+            }
+        } else {
+            match Self::OPCODES[usize::from(opcode)] {
+                Some(f) => f(self, opcode),
+                None => self.unimplemented_opcode(opcode, false),
+            }
+        }
+    }
+
     #[rustfmt::skip]
-    const OPCODES: [Option<OpcodeFn<'rom>>; 256] = [
+    const OPCODES: [Option<OpcodeFn>; 256] = [
         // 0x00-0x0f
-        Some(Self::nop), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rlca), Some(Self::ld_imm16mem_sp), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None,
+        Some(Self::nop), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rlca), Some(Self::ld_imm16mem_sp), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rrca),
         // 0x10-0x1f
         Some(Self::stop), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rla), Some(Self::jr_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rra),
         // 0x20-0x2f
-        Some(Self::jr_cond_imm8), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None, Some(Self::jr_cond_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::cpl),
+        Some(Self::jr_cond_imm8), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::daa), Some(Self::jr_cond_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::cpl),
         // 0x30-0x3f
         Some(Self::jr_cond_imm8), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None, Some(Self::jr_cond_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None,
         // 0x40-0x4f
@@ -1072,7 +1097,7 @@ impl<'rom> SimpleDmg<'rom> {
     ];
 
     #[rustfmt::skip]
-    const CB_OPCODES: [Option<OpcodeFn<'rom>>; 256] = [
+    const CB_OPCODES: [Option<OpcodeFn>; 256] = [
         // 0x00-0x0f
         None, None, None, None, None, None, None, None, Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8),
         // 0x10-0x1f
@@ -1270,6 +1295,19 @@ impl<'rom> SimpleDmg<'rom> {
         Ok(1)
     }
 
+    fn rrca(&mut self, _opcode: u8) -> Result<usize> {
+        trace!("RRCA");
+        let b0 = self.rf.a & 1;
+        self.rf.a = b0 & (self.rf.a >> 7);
+
+        self.rf.f.remove(Flags::Z);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.set(Flags::C, b0 == 1);
+
+        Ok(1)
+    }
+
     fn rla(&mut self, _opcode: u8) -> Result<usize> {
         trace!("RLA");
         let mut a = self.rf.a;
@@ -1300,6 +1338,38 @@ impl<'rom> SimpleDmg<'rom> {
         self.rf.f.remove(Flags::N);
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, curr0 == 1);
+
+        Ok(1)
+    }
+
+    fn daa(&mut self, _opcode: u8) -> Result<usize> {
+        // This implementation is adapted from https://blog.ollien.com/posts/gb-daa/
+
+        trace!("DAA");
+        let mut offset: u8 = 0;
+
+        let a = self.rf.a;
+        let sub = self.rf.f.contains(Flags::N);
+
+        if (!sub && a & 0xF > 0x09) || self.rf.f.contains(Flags::H) {
+            offset |= 0x06;
+        }
+
+        if (!sub && a > 0x99) || self.rf.f.contains(Flags::C) {
+            offset |= 0x60;
+            self.rf.f.insert(Flags::C);
+        } else {
+            self.rf.f.remove(Flags::C);
+        }
+
+        self.rf.a = if sub {
+            a.wrapping_sub(offset)
+        } else {
+            a.wrapping_add(offset)
+        };
+
+        self.rf.f.set(Flags::Z, self.rf.a == 0);
+        self.rf.f.remove(Flags::H);
 
         Ok(1)
     }
@@ -1510,7 +1580,6 @@ impl<'rom> SimpleDmg<'rom> {
             (((self.rf.a & 0xf).wrapping_sub(rhs & 0xf)) & 0x10) == 0x10,
         );
         self.rf.f.set(Flags::C, carry);
-
 
         if reg == 6 {
             // (HL)
@@ -2044,4 +2113,356 @@ impl<'rom> SimpleDmg<'rom> {
 
         Ok(4)
     }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use serde_json::Value;
+
+    fn get_test_dmg() -> SimpleDmg {
+        SimpleDmg {
+            rf: RegisterFile::default(),
+            flat_ram: Some(HashMap::new()),
+            vram: vec![],
+            oam: vec![],
+            ram: vec![],
+            rom: vec![],
+            wom: vec![],
+            boot_rom: vec![],
+            ioreg: IoRegisters::new(),
+            oam_dma_triggered: None,
+            serial: None,
+        }
+    }
+
+    fn populate_initial(dmg: &mut SimpleDmg, v: &Value) {
+        dmg.rf.pc = u16::try_from(v["pc"].as_u64().unwrap()).unwrap();
+        dmg.rf.pc = u16::try_from(v["pc"].as_u64().unwrap()).unwrap();
+        dmg.rf.sp = u16::try_from(v["sp"].as_u64().unwrap()).unwrap();
+        dmg.rf.a = u8::try_from(v["a"].as_u64().unwrap()).unwrap();
+        dmg.rf.b = u8::try_from(v["b"].as_u64().unwrap()).unwrap();
+        dmg.rf.c = u8::try_from(v["c"].as_u64().unwrap()).unwrap();
+        dmg.rf.d = u8::try_from(v["d"].as_u64().unwrap()).unwrap();
+        dmg.rf.e = u8::try_from(v["e"].as_u64().unwrap()).unwrap();
+        dmg.rf.f = Flags::from_bits_retain(u8::try_from(v["f"].as_u64().unwrap()).unwrap());
+        dmg.rf.h = u8::try_from(v["h"].as_u64().unwrap()).unwrap();
+        dmg.rf.l = u8::try_from(v["l"].as_u64().unwrap()).unwrap();
+
+        for pair in v["ram"].as_array().unwrap() {
+            let idx = u16::try_from(pair[0].as_u64().unwrap()).unwrap();
+            let val = u8::try_from(pair[1].as_u64().unwrap()).unwrap();
+            dmg.write(idx, val).unwrap();
+        }
+    }
+
+    fn check(dmg: &SimpleDmg, v: &Value) {
+        assert_eq!(dmg.rf.pc, v["pc"], "pc");
+        assert_eq!(dmg.rf.sp, v["sp"], "sp");
+        assert_eq!(dmg.rf.a, v["a"], "a");
+        assert_eq!(dmg.rf.b, v["b"], "b");
+        assert_eq!(dmg.rf.c, v["c"], "c");
+        assert_eq!(dmg.rf.d, v["d"], "d");
+        assert_eq!(dmg.rf.e, v["e"], "e");
+        assert_eq!(dmg.rf.f.bits(), v["f"], "flags");
+        assert_eq!(dmg.rf.h, v["h"], "h");
+        assert_eq!(dmg.rf.l, v["l"], "l");
+
+        // IME and IE are not checked, per test suite's README
+
+        for pair in v["ram"].as_array().unwrap() {
+            let idx = u16::try_from(pair[0].as_u64().unwrap()).unwrap();
+            let val = u8::try_from(pair[1].as_u64().unwrap()).unwrap();
+            assert_eq!(dmg.read(idx).unwrap(), val);
+        }
+    }
+
+    use std::sync::Once;
+
+    static INIT: Once = Once::new();
+
+    fn init() {
+        INIT.call_once(|| {
+            env_logger::builder().is_test(true).init();
+            std::process::Command::new("tar")
+                .args(["-xf", "tests/jsmoo/tests.tar.gz", "-C", "tests/jsmoo"])
+                .output()
+                .unwrap();
+        });
+    }
+
+    macro_rules! opcode_test_case {
+        ($name:ident, $opcode:expr) => {
+            #[test]
+            fn $name() -> Result<()> {
+                init();
+                let json = std::fs::read_to_string(concat!("tests/jsmoo/", $opcode, ".json"))?;
+                let test_array: Value = serde_json::from_str(&json).unwrap();
+                for test_case in test_array.as_array().unwrap() {
+                    let mut dmg = get_test_dmg();
+                    populate_initial(&mut dmg, &test_case["initial"]);
+                    dmg.step_m_cycle()?;
+                    check(&dmg, &test_case["final"]);
+                }
+
+                Ok(())
+            }
+        };
+    }
+
+    opcode_test_case!(instr_01, "01");
+    opcode_test_case!(instr_02, "02");
+    opcode_test_case!(instr_03, "03");
+    opcode_test_case!(instr_04, "04");
+    opcode_test_case!(instr_05, "05");
+    opcode_test_case!(instr_06, "06");
+    opcode_test_case!(instr_07, "07");
+    opcode_test_case!(instr_08, "08");
+    opcode_test_case!(instr_09, "09");
+    opcode_test_case!(instr_0a, "0a");
+    opcode_test_case!(instr_0b, "0b");
+    opcode_test_case!(instr_0c, "0c");
+    opcode_test_case!(instr_0d, "0d");
+    opcode_test_case!(instr_0e, "0e");
+    opcode_test_case!(instr_0f, "0f");
+    opcode_test_case!(instr_10, "10");
+    opcode_test_case!(instr_11, "11");
+    opcode_test_case!(instr_12, "12");
+    opcode_test_case!(instr_13, "13");
+    opcode_test_case!(instr_14, "14");
+    opcode_test_case!(instr_15, "15");
+    opcode_test_case!(instr_16, "16");
+    opcode_test_case!(instr_17, "17");
+    opcode_test_case!(instr_18, "18");
+    opcode_test_case!(instr_19, "19");
+    opcode_test_case!(instr_1a, "1a");
+    opcode_test_case!(instr_1b, "1b");
+    opcode_test_case!(instr_1c, "1c");
+    opcode_test_case!(instr_1d, "1d");
+    opcode_test_case!(instr_1e, "1e");
+    opcode_test_case!(instr_1f, "1f");
+    opcode_test_case!(instr_20, "20");
+    opcode_test_case!(instr_21, "21");
+    opcode_test_case!(instr_22, "22");
+    opcode_test_case!(instr_23, "23");
+    opcode_test_case!(instr_24, "24");
+    opcode_test_case!(instr_25, "25");
+    opcode_test_case!(instr_26, "26");
+    opcode_test_case!(instr_27, "27");
+    opcode_test_case!(instr_28, "28");
+    opcode_test_case!(instr_29, "29");
+    opcode_test_case!(instr_2a, "2a");
+    opcode_test_case!(instr_2b, "2b");
+    opcode_test_case!(instr_2c, "2c");
+    opcode_test_case!(instr_2d, "2d");
+    opcode_test_case!(instr_2e, "2e");
+    opcode_test_case!(instr_2f, "2f");
+    opcode_test_case!(instr_30, "30");
+    opcode_test_case!(instr_31, "31");
+    opcode_test_case!(instr_32, "32");
+    opcode_test_case!(instr_33, "33");
+    opcode_test_case!(instr_34, "34");
+    opcode_test_case!(instr_35, "35");
+    opcode_test_case!(instr_36, "36");
+    opcode_test_case!(instr_37, "37");
+    opcode_test_case!(instr_38, "38");
+    opcode_test_case!(instr_39, "39");
+    opcode_test_case!(instr_3a, "3a");
+    opcode_test_case!(instr_3b, "3b");
+    opcode_test_case!(instr_3c, "3c");
+    opcode_test_case!(instr_3d, "3d");
+    opcode_test_case!(instr_3e, "3e");
+    opcode_test_case!(instr_3f, "3f");
+    opcode_test_case!(instr_40, "40");
+    opcode_test_case!(instr_41, "41");
+    opcode_test_case!(instr_42, "42");
+    opcode_test_case!(instr_43, "43");
+    opcode_test_case!(instr_44, "44");
+    opcode_test_case!(instr_45, "45");
+    opcode_test_case!(instr_46, "46");
+    opcode_test_case!(instr_47, "47");
+    opcode_test_case!(instr_48, "48");
+    opcode_test_case!(instr_49, "49");
+    opcode_test_case!(instr_4a, "4a");
+    opcode_test_case!(instr_4b, "4b");
+    opcode_test_case!(instr_4c, "4c");
+    opcode_test_case!(instr_4d, "4d");
+    opcode_test_case!(instr_4e, "4e");
+    opcode_test_case!(instr_4f, "4f");
+    opcode_test_case!(instr_50, "50");
+    opcode_test_case!(instr_51, "51");
+    opcode_test_case!(instr_52, "52");
+    opcode_test_case!(instr_53, "53");
+    opcode_test_case!(instr_54, "54");
+    opcode_test_case!(instr_55, "55");
+    opcode_test_case!(instr_56, "56");
+    opcode_test_case!(instr_57, "57");
+    opcode_test_case!(instr_58, "58");
+    opcode_test_case!(instr_59, "59");
+    opcode_test_case!(instr_5a, "5a");
+    opcode_test_case!(instr_5b, "5b");
+    opcode_test_case!(instr_5c, "5c");
+    opcode_test_case!(instr_5d, "5d");
+    opcode_test_case!(instr_5e, "5e");
+    opcode_test_case!(instr_5f, "5f");
+    opcode_test_case!(instr_60, "60");
+    opcode_test_case!(instr_61, "61");
+    opcode_test_case!(instr_62, "62");
+    opcode_test_case!(instr_63, "63");
+    opcode_test_case!(instr_64, "64");
+    opcode_test_case!(instr_65, "65");
+    opcode_test_case!(instr_66, "66");
+    opcode_test_case!(instr_67, "67");
+    opcode_test_case!(instr_68, "68");
+    opcode_test_case!(instr_69, "69");
+    opcode_test_case!(instr_6a, "6a");
+    opcode_test_case!(instr_6b, "6b");
+    opcode_test_case!(instr_6c, "6c");
+    opcode_test_case!(instr_6d, "6d");
+    opcode_test_case!(instr_6e, "6e");
+    opcode_test_case!(instr_6f, "6f");
+    opcode_test_case!(instr_70, "70");
+    opcode_test_case!(instr_71, "71");
+    opcode_test_case!(instr_72, "72");
+    opcode_test_case!(instr_73, "73");
+    opcode_test_case!(instr_74, "74");
+    opcode_test_case!(instr_75, "75");
+    opcode_test_case!(instr_76, "76");
+    opcode_test_case!(instr_77, "77");
+    opcode_test_case!(instr_78, "78");
+    opcode_test_case!(instr_79, "79");
+    opcode_test_case!(instr_7a, "7a");
+    opcode_test_case!(instr_7b, "7b");
+    opcode_test_case!(instr_7c, "7c");
+    opcode_test_case!(instr_7d, "7d");
+    opcode_test_case!(instr_7e, "7e");
+    opcode_test_case!(instr_7f, "7f");
+    opcode_test_case!(instr_80, "80");
+    opcode_test_case!(instr_81, "81");
+    opcode_test_case!(instr_82, "82");
+    opcode_test_case!(instr_83, "83");
+    opcode_test_case!(instr_84, "84");
+    opcode_test_case!(instr_85, "85");
+    opcode_test_case!(instr_86, "86");
+    opcode_test_case!(instr_87, "87");
+    opcode_test_case!(instr_88, "88");
+    opcode_test_case!(instr_89, "89");
+    opcode_test_case!(instr_8a, "8a");
+    opcode_test_case!(instr_8b, "8b");
+    opcode_test_case!(instr_8c, "8c");
+    opcode_test_case!(instr_8d, "8d");
+    opcode_test_case!(instr_8e, "8e");
+    opcode_test_case!(instr_8f, "8f");
+    opcode_test_case!(instr_90, "90");
+    opcode_test_case!(instr_91, "91");
+    opcode_test_case!(instr_92, "92");
+    opcode_test_case!(instr_93, "93");
+    opcode_test_case!(instr_94, "94");
+    opcode_test_case!(instr_95, "95");
+    opcode_test_case!(instr_96, "96");
+    opcode_test_case!(instr_97, "97");
+    opcode_test_case!(instr_98, "98");
+    opcode_test_case!(instr_99, "99");
+    opcode_test_case!(instr_9a, "9a");
+    opcode_test_case!(instr_9b, "9b");
+    opcode_test_case!(instr_9c, "9c");
+    opcode_test_case!(instr_9d, "9d");
+    opcode_test_case!(instr_9e, "9e");
+    opcode_test_case!(instr_9f, "9f");
+    opcode_test_case!(instr_a0, "a0");
+    opcode_test_case!(instr_a1, "a1");
+    opcode_test_case!(instr_a2, "a2");
+    opcode_test_case!(instr_a3, "a3");
+    opcode_test_case!(instr_a4, "a4");
+    opcode_test_case!(instr_a5, "a5");
+    opcode_test_case!(instr_a6, "a6");
+    opcode_test_case!(instr_a7, "a7");
+    opcode_test_case!(instr_a8, "a8");
+    opcode_test_case!(instr_a9, "a9");
+    opcode_test_case!(instr_aa, "aa");
+    opcode_test_case!(instr_ab, "ab");
+    opcode_test_case!(instr_ac, "ac");
+    opcode_test_case!(instr_ad, "ad");
+    opcode_test_case!(instr_ae, "ae");
+    opcode_test_case!(instr_af, "af");
+    opcode_test_case!(instr_b0, "b0");
+    opcode_test_case!(instr_b1, "b1");
+    opcode_test_case!(instr_b2, "b2");
+    opcode_test_case!(instr_b3, "b3");
+    opcode_test_case!(instr_b4, "b4");
+    opcode_test_case!(instr_b5, "b5");
+    opcode_test_case!(instr_b6, "b6");
+    opcode_test_case!(instr_b7, "b7");
+    opcode_test_case!(instr_b8, "b8");
+    opcode_test_case!(instr_b9, "b9");
+    opcode_test_case!(instr_ba, "ba");
+    opcode_test_case!(instr_bb, "bb");
+    opcode_test_case!(instr_bc, "bc");
+    opcode_test_case!(instr_bd, "bd");
+    opcode_test_case!(instr_be, "be");
+    opcode_test_case!(instr_bf, "bf");
+    opcode_test_case!(instr_c0, "c0");
+    opcode_test_case!(instr_c1, "c1");
+    opcode_test_case!(instr_c2, "c2");
+    opcode_test_case!(instr_c3, "c3");
+    opcode_test_case!(instr_c4, "c4");
+    opcode_test_case!(instr_c5, "c5");
+    opcode_test_case!(instr_c6, "c6");
+    opcode_test_case!(instr_c7, "c7");
+    opcode_test_case!(instr_c8, "c8");
+    opcode_test_case!(instr_c9, "c9");
+    opcode_test_case!(instr_ca, "ca");
+    // CB reserved
+    opcode_test_case!(instr_cc, "cc");
+    opcode_test_case!(instr_cd, "cd");
+    opcode_test_case!(instr_ce, "ce");
+    opcode_test_case!(instr_cf, "cf");
+    opcode_test_case!(instr_d0, "d0");
+    opcode_test_case!(instr_d1, "d1");
+    opcode_test_case!(instr_d2, "d2");
+    // D3 illegal
+    opcode_test_case!(instr_d4, "d4");
+    opcode_test_case!(instr_d5, "d5");
+    opcode_test_case!(instr_d6, "d6");
+    opcode_test_case!(instr_d7, "d7");
+    opcode_test_case!(instr_d8, "d8");
+    opcode_test_case!(instr_d9, "d9");
+    opcode_test_case!(instr_da, "da");
+    // DB illegal
+    opcode_test_case!(instr_dc, "dc");
+    // DD illegal
+    opcode_test_case!(instr_de, "de");
+    opcode_test_case!(instr_df, "df");
+    opcode_test_case!(instr_e0, "e0");
+    opcode_test_case!(instr_e1, "e1");
+    opcode_test_case!(instr_e2, "e2");
+    // E3 illegal
+    // E4 illegal
+    opcode_test_case!(instr_e5, "e5");
+    opcode_test_case!(instr_e6, "e6");
+    opcode_test_case!(instr_e7, "e7");
+    opcode_test_case!(instr_e8, "e8");
+    opcode_test_case!(instr_e9, "e9");
+    opcode_test_case!(instr_ea, "ea");
+    // EB illegal
+    // EC illegal
+    // ED illegal
+    opcode_test_case!(instr_ee, "ee");
+    opcode_test_case!(instr_ef, "ef");
+    opcode_test_case!(instr_f0, "f0");
+    opcode_test_case!(instr_f1, "f1");
+    opcode_test_case!(instr_f2, "f2");
+    opcode_test_case!(instr_f3, "f3");
+    // F4 illegal
+    opcode_test_case!(instr_f5, "f5");
+    opcode_test_case!(instr_f6, "f6");
+    opcode_test_case!(instr_f7, "f7");
+    opcode_test_case!(instr_f8, "f8");
+    opcode_test_case!(instr_f9, "f9");
+    opcode_test_case!(instr_fa, "fa");
+    opcode_test_case!(instr_fb, "fb");
+    // FC illegal
+    // FD illegal
+    opcode_test_case!(instr_fe, "fe");
+    opcode_test_case!(instr_ff, "ff");
 }
