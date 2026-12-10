@@ -1048,88 +1048,82 @@ impl SimpleDmg {
         }
 
         if cb_prefixed {
-            match Self::CB_OPCODES[usize::from(opcode)] {
-                Some(f) => f(self, opcode),
-                None => self.unimplemented_opcode(opcode, true),
-            }
+            Self::CB_OPCODES[usize::from(opcode)](self, opcode)
         } else {
-            match Self::OPCODES[usize::from(opcode)] {
-                Some(f) => f(self, opcode),
-                None => self.unimplemented_opcode(opcode, false),
-            }
+            Self::OPCODES[usize::from(opcode)](self, opcode)
         }
     }
 
     #[rustfmt::skip]
-    const OPCODES: [Option<OpcodeFn>; 256] = [
+    const OPCODES: [OpcodeFn; 256] = [
         // 0x00-0x0f
-        Some(Self::nop), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rlca), Some(Self::ld_imm16mem_sp), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rrca),
+        Self::nop, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::rlca, Self::ld_imm16mem_sp, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::rrca,
         // 0x10-0x1f
-        Some(Self::stop), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rla), Some(Self::jr_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::rra),
+        Self::stop, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::rla, Self::jr_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::rra,
         // 0x20-0x2f
-        Some(Self::jr_cond_imm8), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::daa), Some(Self::jr_cond_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), Some(Self::cpl),
+        Self::jr_cond_imm8, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::daa, Self::jr_cond_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::cpl,
         // 0x30-0x3f
-        Some(Self::jr_cond_imm8), Some(Self::ld_r16_imm16), Some(Self::ld_r16mem_a), Some(Self::inc_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None, Some(Self::jr_cond_imm8), Some(Self::add_hl_r16), Some(Self::ld_a_r16mem), Some(Self::dec_r16), Some(Self::inc_r8), Some(Self::dec_r8), Some(Self::ld_r8_imm8), None,
+        Self::jr_cond_imm8, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::unimp, Self::jr_cond_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::unimp,
         // 0x40-0x4f
-        Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8),
+        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x50-0x5f
-        Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8),
+        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x60-0x6f
-        Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8),
+        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x70-0x7f
-        Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), None, Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8), Some(Self::ld_r8_r8),
+        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::unimp, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x80-0x8f
-        Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8), Some(Self::add_a_r8),
+        Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8,
         // 0x90-0x9f
-        Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sub_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8), Some(Self::sbc_a_r8),
+        Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8,
         // 0xa0-0xaf
-        Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::and_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8), Some(Self::xor_a_r8),
+        Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::and_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8, Self::xor_a_r8,
         // 0xb0-0xbf
-        Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::or_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8), Some(Self::cp_a_r8),
+        Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8,
         // 0xc0-0xcf
-        Some(Self::ret_cond), Some(Self::pop_r16stk), Some(Self::jp_cond_imm16), Some(Self::jp_imm16), Some(Self::call_cond_imm16), Some(Self::push_r16stk), Some(Self::add_a_imm8), Some(Self::rst_tgt3), Some(Self::ret_cond), Some(Self::ret), Some(Self::jp_cond_imm16), None, Some(Self::call_cond_imm16), Some(Self::call_imm16), Some(Self::adc_a_imm8), Some(Self::rst_tgt3),
+        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::jp_imm16, Self::call_cond_imm16, Self::push_r16stk, Self::add_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::ret, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::call_imm16, Self::adc_a_imm8, Self::rst_tgt3,
         // 0xd0-0xdf
-        Some(Self::ret_cond), Some(Self::pop_r16stk), Some(Self::jp_cond_imm16), None, Some(Self::call_cond_imm16), Some(Self::push_r16stk), Some(Self::sub_a_imm8), Some(Self::rst_tgt3), Some(Self::ret_cond), Some(Self::reti), Some(Self::jp_cond_imm16), None, Some(Self::call_cond_imm16), None, Some(Self::sbc_a_imm8), Some(Self::rst_tgt3),
+        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::push_r16stk, Self::sub_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::reti, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::unimp, Self::sbc_a_imm8, Self::rst_tgt3,
         // 0xe0-0xef
-        Some(Self::ldh_imm8mem_a), Some(Self::pop_r16stk), Some(Self::ldh_cmem_a), None, None, Some(Self::push_r16stk), Some(Self::and_a_imm8), Some(Self::rst_tgt3), Some(Self::add_sp_imm8), Some(Self::jp_hl), Some(Self::ld_imm16mem_a), None, None, None, Some(Self::xor_a_imm8), Some(Self::rst_tgt3),
+        Self::ldh_imm8mem_a, Self::pop_r16stk, Self::ldh_cmem_a, Self::unimp, Self::unimp, Self::push_r16stk, Self::and_a_imm8, Self::rst_tgt3, Self::add_sp_imm8, Self::jp_hl, Self::ld_imm16mem_a, Self::unimp, Self::unimp, Self::unimp, Self::xor_a_imm8, Self::rst_tgt3,
         // 0xf0-0xff
-        Some(Self::ldh_a_imm8mem), Some(Self::pop_r16stk), Some(Self::ldh_a_cmem), Some(Self::di), None, Some(Self::push_r16stk), Some(Self::or_a_imm8), Some(Self::rst_tgt3), Some(Self::ld_hl_spimm8), Some(Self::ld_sp_hl), Some(Self::ld_a_imm16mem), Some(Self::ei), None, None, Some(Self::cp_a_imm8), Some(Self::rst_tgt3),
+        Self::ldh_a_imm8mem, Self::pop_r16stk, Self::ldh_a_cmem, Self::di, Self::unimp, Self::push_r16stk, Self::or_a_imm8, Self::rst_tgt3, Self::ld_hl_spimm8, Self::ld_sp_hl, Self::ld_a_imm16mem, Self::ei, Self::unimp, Self::unimp, Self::cp_a_imm8, Self::rst_tgt3,
     ];
 
     #[rustfmt::skip]
-    const CB_OPCODES: [Option<OpcodeFn>; 256] = [
+    const CB_OPCODES: [OpcodeFn; 256] = [
         // 0x00-0x0f
-        None, None, None, None, None, None, None, None, Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8),
+        Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8,
         // 0x10-0x1f
-        Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rl_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8), Some(Self::rr_r8),
+        Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8,
         // 0x20-0x2f
-        Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), Some(Self::sla_r8), None, None, None, None, None, None, None, None,
+        Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp,
         // 0x30-0x3f
-        Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::swap_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8), Some(Self::srl_r8),
+        Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8,
         // 0x40-0x4f
-        Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8),
+        Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8,
         // 0x50-0x5f
-        Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8),
+        Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8,
         // 0x60-0x6f
-        Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8),
+        Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8,
         // 0x70-0x7f
-        Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8), Some(Self::bit_b3_r8),
+        Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8, Self::bit_b3_r8,
         // 0x80-0x8f
-        Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3),
+        Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3,
         // 0x90-0x9f
-        Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3),
+        Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3,
         // 0xa0-0xaf
-        Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3),
+        Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3,
         // 0xb0-0xbf
-        Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3), Some(Self::res_b3_r3),
+        Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3, Self::res_b3_r3,
         // 0xc0-0xcf
-        Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3),
+        Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3,
         // 0xd0-0xdf
-        Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3),
+        Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3,
         // 0xe0-0xef
-        Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3),
+        Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3,
         // 0xf0-0xff
-        Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3), Some(Self::set_b3_r3),
+        Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3, Self::set_b3_r3,
     ];
 
     /*
@@ -1137,18 +1131,11 @@ impl SimpleDmg {
      * https://gbdev.io/pandocs/CPU_Instruction_Set.html
      */
 
-    fn unimplemented_opcode(&mut self, opcode: u8, is_cb: bool) -> Result<usize> {
-        if is_cb {
-            warn!(
-                "CB-prefixed opcode not yet implemented: {opcode:#x} (pc={:#x})",
-                self.rf.pc
-            );
-        } else {
-            warn!(
-                "Opcode not yet implemented: {opcode:#x} (pc={:#x})",
-                self.rf.pc
-            );
-        }
+    fn unimp(&mut self, opcode: u8) -> Result<usize> {
+        warn!(
+            "Opcode not yet implemented: {opcode:#x} (pc={:#x})",
+            self.rf.pc
+        );
         Ok(1)
     }
 
@@ -1996,6 +1983,14 @@ impl SimpleDmg {
     /*
      * CB prefix opcodes
      */
+
+    fn cb_unimp(&mut self, opcode: u8) -> Result<usize> {
+        warn!(
+            "CB-prefixed opcode not yet implemented: {opcode:#x} (pc={:#x})",
+            self.rf.pc
+        );
+        Ok(1)
+    }
 
     fn rl_r8(&mut self, opcode: u8) -> Result<usize> {
         let reg = opcode & !0x10;
