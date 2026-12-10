@@ -1215,7 +1215,7 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::N);
         self.rf.f.set(
             Flags::H,
-            (((result & 0xfff).wrapping_add(rhs & 0xfff)) & 0x1000) == 0x1000,
+            (((lhs & 0xfff).wrapping_add(rhs & 0xfff)) & 0x1000) == 0x1000,
         );
         self.rf.f.set(Flags::C, carry);
 
@@ -1253,7 +1253,7 @@ impl SimpleDmg {
         self.rf
             .f
             .set(Flags::H, (((n & 0xf).wrapping_sub(1 & 0xf)) & 0x10) == 0x10);
-        self.rf.f.remove(Flags::N);
+        self.rf.f.insert(Flags::N);
         self.rf.f.set(Flags::Z, new_n == 0);
 
         if reg == 6 {
@@ -1298,7 +1298,7 @@ impl SimpleDmg {
     fn rrca(&mut self, _opcode: u8) -> Result<usize> {
         trace!("RRCA");
         let b0 = self.rf.a & 1;
-        self.rf.a = b0 & (self.rf.a >> 7);
+        self.rf.a = (b0 << 7) | (self.rf.a >> 1);
 
         self.rf.f.remove(Flags::Z);
         self.rf.f.remove(Flags::N);
@@ -1474,14 +1474,15 @@ impl SimpleDmg {
         let rhs = self.get_r8(reg)?;
         let (result, carry) = self.rf.a.overflowing_sub(rhs);
 
-        self.rf.a = result;
-
-        self.rf.f.set(Flags::Z, result == 0);
-        self.rf.f.insert(Flags::N);
         self.rf.f.set(
             Flags::H,
             (((self.rf.a & 0xf).wrapping_sub(rhs & 0xf)) & 0x10) == 0x10,
         );
+
+        self.rf.a = result;
+
+        self.rf.f.set(Flags::Z, result == 0);
+        self.rf.f.insert(Flags::N);
         self.rf.f.set(Flags::C, carry);
 
         if reg == 6 {
@@ -1496,16 +1497,19 @@ impl SimpleDmg {
         let reg = opcode & 0b00000111;
         trace!("SBC {}", Self::get_r8_name(reg));
 
-        let mut a = self.rf.a;
-        let carry1;
-        let carry2;
-        (a, carry1) = a.overflowing_sub(reg);
-        (a, carry2) = a.overflowing_sub(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
-        self.rf.a = a;
+        let rhs = self.get_r8(reg)?;
+
+        let (a1, carry1) = self.rf.a.overflowing_sub(rhs);
+        let hc1 = ((self.rf.a & 0xf).wrapping_sub(rhs & 0xf) & 0x10) == 0x10;
+
+        let (a2, carry2) = a1.overflowing_sub(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
+        let hc2 = ((a1 & 0xf).wrapping_sub(a2 & 0xf) & 0x10) == 0x10;
+
+        self.rf.a = a2;
 
         self.rf.f.set(Flags::Z, self.rf.a == 0);
-        self.rf.f.remove(Flags::N);
-        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.insert(Flags::N);
+        self.rf.f.set(Flags::H, hc1 || hc2);
         self.rf.f.set(Flags::C, carry1 || carry2);
 
         if reg == 6 {
@@ -2164,7 +2168,14 @@ mod test {
         assert_eq!(dmg.rf.c, v["c"], "c");
         assert_eq!(dmg.rf.d, v["d"], "d");
         assert_eq!(dmg.rf.e, v["e"], "e");
-        assert_eq!(dmg.rf.f.bits(), v["f"], "flags");
+
+        // Do this conversion for better nicer displaying in the case of an error
+        assert_eq!(
+            dmg.rf.f,
+            Flags::from_bits_retain(u8::try_from(v["f"].as_u64().unwrap()).unwrap()),
+            "flags"
+        );
+
         assert_eq!(dmg.rf.h, v["h"], "h");
         assert_eq!(dmg.rf.l, v["l"], "l");
 
