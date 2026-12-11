@@ -1071,7 +1071,7 @@ impl SimpleDmg {
         // 0x60-0x6f
         Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x70-0x7f
-        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::unimp, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
+        Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::halt, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x80-0x8f
         Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8,
         // 0x90-0x9f
@@ -1081,13 +1081,13 @@ impl SimpleDmg {
         // 0xb0-0xbf
         Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::or_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8, Self::cp_a_r8,
         // 0xc0-0xcf
-        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::jp_imm16, Self::call_cond_imm16, Self::push_r16stk, Self::add_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::ret, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::call_imm16, Self::adc_a_imm8, Self::rst_tgt3,
+        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::jp_imm16, Self::call_cond_imm16, Self::push_r16stk, Self::add_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::ret, Self::jp_cond_imm16, Self::illegal, Self::call_cond_imm16, Self::call_imm16, Self::adc_a_imm8, Self::rst_tgt3,
         // 0xd0-0xdf
-        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::push_r16stk, Self::sub_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::reti, Self::jp_cond_imm16, Self::unimp, Self::call_cond_imm16, Self::unimp, Self::sbc_a_imm8, Self::rst_tgt3,
+        Self::ret_cond, Self::pop_r16stk, Self::jp_cond_imm16, Self::illegal, Self::call_cond_imm16, Self::push_r16stk, Self::sub_a_imm8, Self::rst_tgt3, Self::ret_cond, Self::reti, Self::jp_cond_imm16, Self::illegal, Self::call_cond_imm16, Self::illegal, Self::sbc_a_imm8, Self::rst_tgt3,
         // 0xe0-0xef
-        Self::ldh_imm8mem_a, Self::pop_r16stk, Self::ldh_cmem_a, Self::unimp, Self::unimp, Self::push_r16stk, Self::and_a_imm8, Self::rst_tgt3, Self::add_sp_imm8, Self::jp_hl, Self::ld_imm16mem_a, Self::unimp, Self::unimp, Self::unimp, Self::xor_a_imm8, Self::rst_tgt3,
+        Self::ldh_imm8mem_a, Self::pop_r16stk, Self::ldh_cmem_a, Self::illegal, Self::illegal, Self::push_r16stk, Self::and_a_imm8, Self::rst_tgt3, Self::add_sp_imm8, Self::jp_hl, Self::ld_imm16mem_a, Self::illegal, Self::illegal, Self::illegal, Self::xor_a_imm8, Self::rst_tgt3,
         // 0xf0-0xff
-        Self::ldh_a_imm8mem, Self::pop_r16stk, Self::ldh_a_cmem, Self::di, Self::unimp, Self::push_r16stk, Self::or_a_imm8, Self::rst_tgt3, Self::ld_hl_spimm8, Self::ld_sp_hl, Self::ld_a_imm16mem, Self::ei, Self::unimp, Self::unimp, Self::cp_a_imm8, Self::rst_tgt3,
+        Self::ldh_a_imm8mem, Self::pop_r16stk, Self::ldh_a_cmem, Self::di, Self::illegal, Self::push_r16stk, Self::or_a_imm8, Self::rst_tgt3, Self::ld_hl_spimm8, Self::ld_sp_hl, Self::ld_a_imm16mem, Self::ei, Self::illegal, Self::illegal, Self::cp_a_imm8, Self::rst_tgt3,
     ];
 
     #[rustfmt::skip]
@@ -1131,9 +1131,9 @@ impl SimpleDmg {
      * https://gbdev.io/pandocs/CPU_Instruction_Set.html
      */
 
-    fn unimp(&mut self, opcode: u8) -> Result<usize> {
+    fn illegal(&mut self, opcode: u8) -> Result<usize> {
         warn!(
-            "Opcode not yet implemented: {opcode:#x} (pc={:#x})",
+            "Illegal opcode: {opcode:#x} (pc={:#x})",
             self.rf.pc
         );
         Ok(1)
@@ -1443,6 +1443,10 @@ impl SimpleDmg {
         } else {
             Ok(1)
         }
+    }
+
+    fn halt(&mut self, _opcode: u8) -> Result<usize> {
+        Ok(1)
     }
 
     fn add_a_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2055,14 +2059,6 @@ impl SimpleDmg {
      * CB prefix opcodes
      */
 
-    fn cb_unimp(&mut self, opcode: u8) -> Result<usize> {
-        warn!(
-            "CB-prefixed opcode not yet implemented: {opcode:#x} (pc={:#x})",
-            self.rf.pc
-        );
-        Ok(1)
-    }
-
     fn rlc_r8(&mut self, opcode: u8) -> Result<usize> {
         let reg = opcode & 0b00000111;
         trace!("RRC {}", Self::get_r8_name(reg));
@@ -2078,7 +2074,12 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, curr7 != 0);
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn rrc_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2096,7 +2097,12 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, curr0 != 0);
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn rl_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2114,7 +2120,13 @@ impl SimpleDmg {
         self.rf.f.set(Flags::C, curr7 == 1);
 
         self.set_r8(reg, curr)?;
-        Ok(2)
+
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn rr_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2133,7 +2145,12 @@ impl SimpleDmg {
 
         self.set_r8(reg, curr)?;
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn sla_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2150,7 +2167,12 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, r7 == 1);
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn sra_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2169,7 +2191,12 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, r0 == 1);
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn swap_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2184,7 +2211,12 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.remove(Flags::C);
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn srl_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2199,7 +2231,12 @@ impl SimpleDmg {
 
         self.set_r8(reg, r)?;
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn bit_b3_r8(&mut self, opcode: u8) -> Result<usize> {
@@ -2215,7 +2252,13 @@ impl SimpleDmg {
 
         self.rf.f.remove(Flags::N);
         self.rf.f.insert(Flags::H);
-        Ok(2)
+
+        if reg == 6 {
+            // (HL)
+            Ok(3)
+        } else {
+            Ok(2)
+        }
     }
 
     fn res_b3_r3(&mut self, opcode: u8) -> Result<usize> {
@@ -2226,7 +2269,12 @@ impl SimpleDmg {
         let r = self.get_r8(reg)?;
         self.set_r8(reg, r & !(1 << bit))?;
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 
     fn set_b3_r3(&mut self, opcode: u8) -> Result<usize> {
@@ -2237,7 +2285,12 @@ impl SimpleDmg {
         let r = self.get_r8(reg)?;
         self.set_r8(reg, r | (1 << bit))?;
 
-        Ok(2)
+        if reg == 6 {
+            // (HL)
+            Ok(4)
+        } else {
+            Ok(2)
+        }
     }
 }
 
