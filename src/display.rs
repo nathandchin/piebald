@@ -354,8 +354,8 @@ impl Display {
                             // VRAM, since object attributes aren't ordered according to position
                             // like background and window tiles are. So we have to iterate over all
                             // object attributes for each scanline.
-                            && usize::from(oa.pos_y) < scanline
-                            && scanline <= usize::from(oa.pos_y) + 8
+                            && usize::from(oa.pos_y) <= scanline
+                            && scanline < usize::from(oa.pos_y) + 8
                     });
 
                     for oa in object_attributes {
