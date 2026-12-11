@@ -1063,7 +1063,7 @@ impl SimpleDmg {
         // 0x20-0x2f
         Self::jr_cond_imm8, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::daa, Self::jr_cond_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::cpl,
         // 0x30-0x3f
-        Self::jr_cond_imm8, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::unimp, Self::jr_cond_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::unimp,
+        Self::jr_cond_imm8, Self::ld_r16_imm16, Self::ld_r16mem_a, Self::inc_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::scf, Self::jr_cond_imm8, Self::add_hl_r16, Self::ld_a_r16mem, Self::dec_r16, Self::inc_r8, Self::dec_r8, Self::ld_r8_imm8, Self::ccf,
         // 0x40-0x4f
         Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x50-0x5f
@@ -1073,7 +1073,7 @@ impl SimpleDmg {
         // 0x70-0x7f
         Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::unimp, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8, Self::ld_r8_r8,
         // 0x80-0x8f
-        Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8,
+        Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::add_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8, Self::adc_a_r8,
         // 0x90-0x9f
         Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sub_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8, Self::sbc_a_r8,
         // 0xa0-0xaf
@@ -1369,6 +1369,20 @@ impl SimpleDmg {
         Ok(1)
     }
 
+    fn scf(&mut self, _opcode: u8) -> Result<usize> {
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.insert(Flags::C);
+        Ok(1)
+    }
+
+    fn ccf(&mut self, _opcode: u8) -> Result<usize> {
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.set(Flags::C, !self.rf.f.contains(Flags::C));
+        Ok(1)
+    }
+
     fn jr_imm8(&mut self, _opcode: u8) -> Result<usize> {
         let e = self.read_pc_inc()?.cast_signed();
         trace!("JR {e:#x}");
@@ -1437,15 +1451,43 @@ impl SimpleDmg {
         let rhs = self.get_r8(reg)?;
         let (result, carry) = self.rf.a.overflowing_add(rhs);
 
-        self.rf.a = result;
-
-        self.rf.f.set(Flags::Z, result == 0);
-        self.rf.f.remove(Flags::N);
         self.rf.f.set(
             Flags::H,
             (((self.rf.a & 0xf).wrapping_add(rhs & 0xf)) & 0x10) == 0x10,
         );
+
+        self.rf.a = result;
+
+        self.rf.f.set(Flags::Z, result == 0);
+        self.rf.f.remove(Flags::N);
         self.rf.f.set(Flags::C, carry);
+
+        if reg == 6 {
+            // (HL)
+            Ok(2)
+        } else {
+            Ok(1)
+        }
+    }
+
+    fn adc_a_r8(&mut self, opcode: u8) -> Result<usize> {
+        let reg = opcode & 0b00000111;
+        trace!("ADC {}", Self::get_r8_name(reg));
+
+        let rhs1 = self.get_r8(reg)?;
+        let (a1, carry1) = self.rf.a.overflowing_add(rhs1);
+        let hc1 = ((self.rf.a & 0xf).wrapping_add(rhs1 & 0xf) & 0x10) == 0x10;
+
+        let rhs2 = if self.rf.f.contains(Flags::C) { 1 } else { 0 };
+        let (a2, carry2) = a1.overflowing_add(rhs2);
+        let hc2 = ((a1 & 0xf).wrapping_add(rhs2 & 0xf) & 0x10) == 0x10;
+
+        self.rf.a = a2;
+
+        self.rf.f.set(Flags::Z, self.rf.a == 0);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.set(Flags::H, hc1 || hc2);
+        self.rf.f.set(Flags::C, carry1 || carry2);
 
         if reg == 6 {
             // (HL)
@@ -1484,13 +1526,13 @@ impl SimpleDmg {
         let reg = opcode & 0b00000111;
         trace!("SBC {}", Self::get_r8_name(reg));
 
-        let rhs = self.get_r8(reg)?;
+        let rhs1 = self.get_r8(reg)?;
+        let (a1, carry1) = self.rf.a.overflowing_sub(rhs1);
+        let hc1 = ((self.rf.a & 0xf).wrapping_sub(rhs1 & 0xf) & 0x10) == 0x10;
 
-        let (a1, carry1) = self.rf.a.overflowing_sub(rhs);
-        let hc1 = ((self.rf.a & 0xf).wrapping_sub(rhs & 0xf) & 0x10) == 0x10;
-
-        let (a2, carry2) = a1.overflowing_sub(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
-        let hc2 = ((a1 & 0xf).wrapping_sub(a2 & 0xf) & 0x10) == 0x10;
+        let rhs2 = if self.rf.f.contains(Flags::C) { 1 } else { 0 };
+        let (a2, carry2) = a1.overflowing_sub(rhs2);
+        let hc2 = ((a1 & 0xf).wrapping_sub(rhs2 & 0xf) & 0x10) == 0x10;
 
         self.rf.a = a2;
 
@@ -1584,16 +1626,17 @@ impl SimpleDmg {
         let n = self.read_pc_inc()?;
         trace!("ADD {n:#x}");
 
-        let carry;
-        (self.rf.a, carry) = self.rf.a.overflowing_add(n);
+        let (result, carry) = self.rf.a.overflowing_add(n);
 
-        self.rf.f.set(Flags::Z, self.rf.a == 0);
+        self.rf.f.set(Flags::Z, result == 0);
         self.rf.f.remove(Flags::N);
         self.rf.f.set(
             Flags::H,
             (((self.rf.a & 0xf).wrapping_add(n & 0xf)) & 0x10) == 0x10,
         );
         self.rf.f.set(Flags::C, carry);
+
+        self.rf.a = result;
 
         Ok(2)
     }
@@ -1602,16 +1645,19 @@ impl SimpleDmg {
         let n = self.read_pc_inc()?;
         trace!("ADC {n:#x}");
 
-        let mut a = self.rf.a;
-        let carry1;
-        let carry2;
-        (a, carry1) = a.overflowing_add(n);
-        (a, carry2) = a.overflowing_add(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
-        self.rf.a = a;
+        let rhs1 = n;
+        let (a1, carry1) = self.rf.a.overflowing_add(rhs1);
+        let hc1 = ((self.rf.a & 0xf).wrapping_add(rhs1 & 0xf) & 0x10) == 0x10;
+
+        let rhs2 = if self.rf.f.contains(Flags::C) { 1 } else { 0 };
+        let (a2, carry2) = a1.overflowing_add(rhs2);
+        let hc2 = ((a1 & 0xf).wrapping_add(rhs2 & 0xf) & 0x10) == 0x10;
+
+        self.rf.a = a2;
 
         self.rf.f.set(Flags::Z, self.rf.a == 0);
         self.rf.f.remove(Flags::N);
-        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.set(Flags::H, hc1 || hc2);
         self.rf.f.set(Flags::C, carry1 || carry2);
 
         Ok(2)
@@ -1622,7 +1668,6 @@ impl SimpleDmg {
         trace!("SUB {}", n);
 
         let (result, carry) = self.rf.a.overflowing_sub(n);
-        self.rf.a = result;
 
         self.rf.f.set(Flags::Z, result == 0);
         self.rf.f.insert(Flags::N);
@@ -1631,6 +1676,9 @@ impl SimpleDmg {
             (((self.rf.a & 0xf).wrapping_sub(n & 0xf)) & 0x10) == 0x10,
         );
         self.rf.f.set(Flags::C, carry);
+
+        self.rf.a = result;
+
         Ok(2)
     }
 
@@ -1638,16 +1686,19 @@ impl SimpleDmg {
         let n = self.read_pc_inc()?;
         trace!("SBC {n:#x}");
 
-        let mut a = self.rf.a;
-        let carry1;
-        let carry2;
-        (a, carry1) = a.overflowing_sub(n);
-        (a, carry2) = a.overflowing_sub(if self.rf.f.contains(Flags::C) { 1 } else { 0 });
-        self.rf.a = a;
+        let rhs1 = n;
+        let (a1, carry1) = self.rf.a.overflowing_sub(rhs1);
+        let hc1 = ((self.rf.a & 0xf).wrapping_sub(rhs1 & 0xf) & 0x10) == 0x10;
+
+        let rhs2 = if self.rf.f.contains(Flags::C) { 1 } else { 0 };
+        let (a2, carry2) = a1.overflowing_sub(rhs2);
+        let hc2 = ((a1 & 0xf).wrapping_sub(rhs2 & 0xf) & 0x10) == 0x10;
+
+        self.rf.a = a2;
 
         self.rf.f.set(Flags::Z, self.rf.a == 0);
-        self.rf.f.remove(Flags::N);
-        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.insert(Flags::N);
+        self.rf.f.set(Flags::H, hc1 || hc2);
         self.rf.f.set(Flags::C, carry1 || carry2);
 
         Ok(2)
@@ -1681,7 +1732,7 @@ impl SimpleDmg {
         self.rf.a |= n;
         self.rf.f.set(Flags::Z, self.rf.a == 0);
         self.rf.f.remove(Flags::N);
-        self.rf.f.insert(Flags::H);
+        self.rf.f.remove(Flags::H);
         self.rf.f.remove(Flags::C);
         Ok(2)
     }
@@ -1919,8 +1970,8 @@ impl SimpleDmg {
 
     fn ldh_a_cmem(&mut self, _opcode: u8) -> Result<usize> {
         trace!("LDH A,(C)");
-        let address = u16::from_be_bytes([0xff, self.rf.a]);
-        self.write(address, self.rf.c)?;
+        let address = u16::from_be_bytes([0xff, self.rf.c]);
+        self.rf.a = self.read(address)?;
         Ok(2)
     }
 
@@ -1939,25 +1990,45 @@ impl SimpleDmg {
     }
 
     fn add_sp_imm8(&mut self, _opcode: u8) -> Result<usize> {
-        let e = self.read_pc_inc()?.cast_signed();
-        let (result, carry) = self.rf.sp.overflowing_add_signed(e.into());
+        let sp = self.rf.sp;
+        let sp_u8 = u8::try_from(sp & 0xff).unwrap(); // Err is impossible
+        let e_unsigned = self.read_pc_inc()?;
+        let e_signed = e_unsigned.cast_signed();
+
+        trace!("ADD SP,{e_signed:#x}");
+
+        // The carry and half-carry flags are computer from an unsigned 8-bit addition of SP and e,
+        // despite SP being 16-bit and e being unsigned.
+        let result = sp.wrapping_add_signed(e_signed.into());
+        let (_, carry) = sp_u8.overflowing_add(e_unsigned);
+        let hc = (sp_u8 & 0xf).wrapping_add(e_unsigned & 0xf) & 0x10 == 0x10;
         self.rf.sp = result;
 
         self.rf.f.remove(Flags::Z);
         self.rf.f.remove(Flags::N);
-        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.set(Flags::H, hc); // FIXME
         self.rf.f.set(Flags::C, carry);
+
         Ok(4)
     }
 
     fn ld_hl_spimm8(&mut self, _opcode: u8) -> Result<usize> {
-        let e = self.read_pc_inc()?.cast_signed();
-        let (result, carry) = self.rf.sp.overflowing_add_signed(e.into());
+        let e_unsigned = self.read_pc_inc()?;
+        let e_signed = e_unsigned.cast_signed();
+        let sp = self.rf.sp;
+        let sp_u8 = u8::try_from(sp & 0xff).unwrap(); // Err is impossible
+
+        trace!("LD HL,SP+{e_signed:#x}");
+
+        // Same dealio as add_sp_imm8
+        let result = sp.wrapping_add_signed(e_signed.into());
+        let (_, carry) = sp_u8.overflowing_add(e_unsigned);
+        let hc = (sp_u8 & 0xf).wrapping_add(e_unsigned & 0xf) & 0x10 == 0x10;
         self.set_r16(2, result); // 2 = HL
 
         self.rf.f.remove(Flags::Z);
         self.rf.f.remove(Flags::N);
-        self.rf.f.set(Flags::H, false); // FIXME
+        self.rf.f.set(Flags::H, hc); // FIXME
         self.rf.f.set(Flags::C, carry);
 
         Ok(3)
@@ -2190,10 +2261,12 @@ mod test {
     fn init() {
         INIT.call_once(|| {
             env_logger::builder().is_test(true).init();
-            std::process::Command::new("tar")
-                .args(["-xf", "tests/jsmoo/tests.tar.gz", "-C", "tests/jsmoo"])
-                .output()
-                .unwrap();
+            if !std::fs::exists("tests/jsmoo/00.json").unwrap() {
+                std::process::Command::new("tar")
+                    .args(["-xf", "tests/jsmoo/tests.tar.gz", "-C", "tests/jsmoo"])
+                    .output()
+                    .unwrap();
+            }
         });
     }
 
