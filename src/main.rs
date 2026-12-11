@@ -1093,11 +1093,11 @@ impl SimpleDmg {
     #[rustfmt::skip]
     const CB_OPCODES: [OpcodeFn; 256] = [
         // 0x00-0x0f
-        Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8,
+        Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rlc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8, Self::rrc_r8,
         // 0x10-0x1f
         Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rl_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8, Self::rr_r8,
         // 0x20-0x2f
-        Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp, Self::cb_unimp,
+        Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sla_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8, Self::sra_r8,
         // 0x30-0x3f
         Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::swap_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8, Self::srl_r8,
         // 0x40-0x4f
@@ -2063,6 +2063,42 @@ impl SimpleDmg {
         Ok(1)
     }
 
+    fn rlc_r8(&mut self, opcode: u8) -> Result<usize> {
+        let reg = opcode & 0b00000111;
+        trace!("RRC {}", Self::get_r8_name(reg));
+
+        let curr = self.get_r8(reg)?;
+        let curr7 = curr & 0b10000000;
+        let result = (curr7 >> 7) | (curr << 1);
+
+        self.set_r8(reg, result)?;
+
+        self.rf.f.set(Flags::Z, result == 0);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.set(Flags::C, curr7 != 0);
+
+        Ok(2)
+    }
+
+    fn rrc_r8(&mut self, opcode: u8) -> Result<usize> {
+        let reg = opcode & 0b00000111;
+        trace!("RRC {}", Self::get_r8_name(reg));
+
+        let curr = self.get_r8(reg)?;
+        let curr0 = curr & 1;
+        let result = (curr0 << 7) | (curr >> 1);
+
+        self.set_r8(reg, result)?;
+
+        self.rf.f.set(Flags::Z, result == 0);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.set(Flags::C, curr0 != 0);
+
+        Ok(2)
+    }
+
     fn rl_r8(&mut self, opcode: u8) -> Result<usize> {
         let reg = opcode & !0x10;
         trace!("RL {}", Self::get_r8_name(reg));
@@ -2095,6 +2131,8 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, curr0 == 1);
 
+        self.set_r8(reg, curr)?;
+
         Ok(2)
     }
 
@@ -2111,6 +2149,25 @@ impl SimpleDmg {
         self.rf.f.remove(Flags::N);
         self.rf.f.remove(Flags::H);
         self.rf.f.set(Flags::C, r7 == 1);
+
+        Ok(2)
+    }
+
+    fn sra_r8(&mut self, opcode: u8) -> Result<usize> {
+        let reg = opcode & 0b00000111;
+        trace!("SRA {}", Self::get_r8_name(reg));
+
+        let mut r = self.get_r8(reg)?;
+        let r7 = r & 0b10000000;
+        let r0 = r & 1;
+        r >>= 1;
+        r |= r7;
+        self.set_r8(reg, r)?;
+
+        self.rf.f.set(Flags::Z, r == 0);
+        self.rf.f.remove(Flags::N);
+        self.rf.f.remove(Flags::H);
+        self.rf.f.set(Flags::C, r0 == 1);
 
         Ok(2)
     }
@@ -2139,6 +2196,8 @@ impl SimpleDmg {
         self.rf.f.set(Flags::Z, r == 0);
         self.rf.f.remove(Flags::N);
         self.rf.f.remove(Flags::H);
+
+        self.set_r8(reg, r)?;
 
         Ok(2)
     }
@@ -2175,13 +2234,10 @@ impl SimpleDmg {
         let reg = opcode & !0xf8;
         trace!("SET {bit},{}", Self::get_r8_name(reg));
 
-        let hl = self.get_r16(2); // 2 = HL
-        let data = self.read(hl)?;
-        let result = data | (1 << bit);
+        let r = self.get_r8(reg)?;
+        self.set_r8(reg, r | (1 << bit))?;
 
-        self.write(hl, result)?;
-
-        Ok(4)
+        Ok(2)
     }
 }
 
@@ -2250,7 +2306,7 @@ mod test {
         for pair in v["ram"].as_array().unwrap() {
             let idx = u16::try_from(pair[0].as_u64().unwrap()).unwrap();
             let val = u8::try_from(pair[1].as_u64().unwrap()).unwrap();
-            assert_eq!(dmg.read(idx).unwrap(), val);
+            assert_eq!(dmg.read(idx).unwrap(), val, "RAM[{idx:#x}]");
         }
     }
 
